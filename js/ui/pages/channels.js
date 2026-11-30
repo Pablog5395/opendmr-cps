@@ -1,6 +1,7 @@
 // The channels and VFO pages, and the channel editor they share
 
-import {Codeplug, M17_CAN_MAX, MODES, NXDN_RAN_MAX, P25_NAC_ANY, POWER_LEVELS, STEPS_HZ, TA_TX, toneChoices} from '../../codeplug/codeplug.js';
+import {Codeplug, M17_CAN_MAX, MODES, NXDN_RAN_MAX, P25_NAC_ANY, POWER_LEVELS, STEPS_HZ, TA_TX, YSF_DGID_MAX,
+    toneChoices} from '../../codeplug/codeplug.js';
 import {t} from '../../i18n.js';
 import {button, check, el, field, iconButton, intRange, mhz, nameInput, pageHead, parseMhz, searchBox, select,
     valueInput} from '../dom.js';
@@ -42,8 +43,9 @@ function channelEditor(ch, opts) {
         const p25 = ch.mode === 'P25';
         const nxdn = ch.mode === 'NXDN';
         const m17 = ch.mode === 'M17';
+        const ysf = ch.mode === 'YSF';
         const dmr = ch.mode === 'DMR';
-        const analog = !dmr && !p25 && !nxdn && !m17;
+        const analog = !dmr && !p25 && !nxdn && !m17 && !ysf;
         const set = (k, redraw = false) => (v) => {
             ch[k] = v;
             opts.changed?.();
@@ -72,23 +74,26 @@ function channelEditor(ch, opts) {
                     (v) => set('wide')(v === '1'))) : null,
                 field(t('squelch'), select([[0, t('fromRadio')], ...Array.from({length: 21}, (_, i) => [i + 1, (i * 5) + '%'])],
                     ch.squelch, (v) => set('squelch')(+v))),
-            )) : el('div', {class: 'section'}, el('h4', {}, t(p25 ? 'secP25' : nxdn ? 'secNxdn' : m17 ? 'secM17' : 'secDmr')),
+            )) : el('div', {class: 'section'}, el('h4', {}, t(p25 ? 'secP25' : nxdn ? 'secNxdn' : m17 ? 'secM17' :
+                ysf ? 'secYsf' : 'secDmr')),
                 el('div', {class: 'fields'},
                 m17 ? field(t('can'), select([...Array(M17_CAN_MAX + 1).keys()].map((i) => [i, i]), ch.can,
                     (v) => set('can')(+v)), {help: 'helpCan'}) : null,
                 m17 ? field(t('m17Dst'), el('span', {class: 'dim'}, t('m17DstAll')), {help: 'helpM17Dst'}) : null,
                 nxdn ? field(t('ran'), select([...Array(NXDN_RAN_MAX + 1).keys()].map((i) => [i, i === 0 ? `0 (${t('ranAny')})` : i]),
                     ch.ran, (v) => set('ran')(+v)), {help: 'helpRan'}) : null,
-                (nxdn || m17) ? null : p25 ? field(t('nac'), valueInput(ch.nac, set('nac'), (s) => {
+                ysf ? field(t('dgid'), valueInput(ch.dgid, set('dgid'), intRange(0, YSF_DGID_MAX)),
+                    {help: 'helpDgid'}) : null,
+                (nxdn || m17 || ysf) ? null : p25 ? field(t('nac'), valueInput(ch.nac, set('nac'), (s) => {
                     const hex = s.trim().split(/\s/)[0];
                     const v = /^[0-9a-fA-F]{1,3}$/.test(hex) ? parseInt(hex, 16) : NaN;
                     return Number.isNaN(v) ? null : v;
                 }, (v) => v.toString(16).toUpperCase().padStart(3, '0') + (v === P25_NAC_ANY ? ' (' + t('nacAny') + ')' : '')))
                     : field(t('colourCode'), select([...Array(16).keys()].map((i) => [i, i]), ch.colourCode, (v) => set('colourCode')(+v))),
                 !dmr ? null : field(t('timeslot'), select([[1, 'TS1'], [2, 'TS2']], ch.timeslot, (v) => set('timeslot')(+v))),
-                m17 ? null : field(t('contact'), select([[0, t('none')], ...app.codeplug.contacts.map((c) => [c.index, `${c.name} · ${c.id}`])],
+                (m17 || ysf) ? null : field(t('contact'), select([[0, t('none')], ...app.codeplug.contacts.map((c) => [c.index, `${c.name} · ${c.id}`])],
                     ch.contact, (v) => set('contact')(+v)), {wide: true}),
-                m17 ? null : field(t('rxGroup'), select([[0, t('none')], ...app.codeplug.rxGroups.map((g) => [g.number, g.name])],
+                (m17 || ysf) ? null : field(t('rxGroup'), select([[0, t('none')], ...app.codeplug.rxGroups.map((g) => [g.number, g.name])],
                     ch.rxGroup, (v) => set('rxGroup')(+v)), {wide: true}),
                 !dmr ? null : field(t('channelDmrId'), valueInput(ch.dmrId || '', (v) => set('dmrId')(v || 0),
                     (s) => (s === '' ? 0 : intRange(1, 16777215)(s)), (v) => v || ''), {wide: true}),
@@ -225,6 +230,9 @@ export function viewChannels(main) {
         }
         if (ch.mode === 'M17') {
             return 'CAN' + ch.can;
+        }
+        if (ch.mode === 'YSF') {
+            return 'DG-ID ' + ch.dgid;
         }
         return [ch.rxTone, ch.txTone].some((x) => x) ? `${ch.rxTone || '—'} / ${ch.txTone || '—'}` : '';
     }

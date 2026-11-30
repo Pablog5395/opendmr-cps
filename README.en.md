@@ -3,11 +3,11 @@
 [中文](README.md) · A codeplug editor in the browser for the **Baofeng DM-32 / DM-32UV** running the
 [OpenDMR](https://github.com/va3bpf/OpenDMR) firmware.
 
-Current version **0.13.0** ([changelog](CHANGELOG.md)).
+Current version **13.11** ([changelog](CHANGELOG.md)).
 
 ## Features
 
-- Channels (FM / DMR / P25 / NXDN / M17 / AM / USB / LSB; the NAC of P25, the RAN of NXDN, the CAN of M17), zones, contacts, TG lists, APRS configurations, VFO A / B, callsign and DMR ID
+- Channels (FM / DMR / P25 / NXDN / M17 / YSF / AM / USB / LSB; the NAC of P25, the RAN of NXDN, the CAN of M17, the DG-ID of YSF), zones, contacts, TG lists, APRS configurations, VFO A / B, callsign and DMR ID
 - The radio's menu settings (general, radio, display, sound, APRS); power 50 mW – 10 W, each channel and VFO its own
 - APRS: the configurations, the symbol picked from a list of the 94 characters
 - Amateur satellites: tick one to put it in the radio; orbits fetched by themselves (AMSAT / CelesTrak)
@@ -68,4 +68,4 @@ from a file on disk).
 - `py release.py`: makes the release page `opendmr-cps.html` (everything in one file, as small as it gets). Run it after
   changing the sources; needs `py -m pip install rjsmin rcssmin minify-html zopfli` first
 - `py build.py`: makes a readable `opendmr-cps-debug.html`, to debug the page opened from disk
-- tests (no radio, Node 18+): `node tools/web/tests/test-updater.mjs`, `test-bootloader.mjs`, `test-screen.mjs`, `test-i18n.mjs`
+- tests (no radio, Node 18+): `node tools/web/tests/test-updater.mjs`, `test-bootloader.mjs`, `test-screen.mjs`, `test-i18n.mjs`, `test-ysf.mjs`

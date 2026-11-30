@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Version 13.11: YSF support in this build; the standalone page is rebuilt from these sources.
+- YSF channels (firmware 0.10.0 and later, opendmr_mode 0xA7): the mode in the channel and VFO editors and in CSV
+  (Channel Type `YSF`), with its DG-ID (0 - 99, column `DG-ID`). YSF has no talk group: contact and TG list are not
+  shown, and received calls are not filtered by the DG-ID. Stored as the firmware does: a digital channel with
+  byte 37 = 0xA7, the DG-ID in byte 44 and the tag 0xB0 in byte 42. Without the CPS a YSF channel read and written
+  back became a DMR channel.
+  YSF 信道（固件 0.10.0 及以后，opendmr_mode 0xA7）：信道和 VFO 编辑、CSV（Channel Type `YSF`）都可以选，并可填
+  DG-ID（0 - 99，`DG-ID` 列）。YSF 没有 talk group：不显示联系人和 TG 列表，接收也不按 DG-ID 过滤。存法和固件一致：
+  数字信道，第 37 字节 0xA7，DG-ID 在第 44 字节，第 42 字节标记 0xB0。以前 YSF 信道经 CPS 读写一次会变成 DMR 信道。
 - Interface languages: one file per language in `js/lang/` (`en.js` has every text; a text another language leaves
   out shows in English). serve.py, build.py and release.py find the files there: a new file is a new language,
   nothing else to change. The language button is now a menu of them; the browser's language picks the first one.

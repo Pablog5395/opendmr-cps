@@ -44,13 +44,13 @@ Two ways, as in the OpenGD77 CPS:
 
 ## Channels.csv columns
 
-The first 28 are the OpenGD77 ones, the last 3 OpenDMR's.
+The first 28 are the OpenGD77 ones, the last 4 OpenDMR's.
 
 | Column | Values |
 | --- | --- |
 | Channel Number | 1 – 1024 (Replace only) |
 | Channel Name | 16 bytes at most (a Chinese character takes 2); characters without a GB2312 code show as ? |
-| Channel Type | `Analogue` (FM), `Digital` (DMR); OpenDMR also `AM`, `USB`, `LSB`, `P25`, `NXDN`, `M17` |
+| Channel Type | `Analogue` (FM), `Digital` (DMR); OpenDMR also `AM`, `USB`, `LSB`, `P25`, `NXDN`, `M17`, `YSF` |
 | Rx Frequency | MHz, `439.46250` |
 | Tx Frequency | MHz; empty: the Rx frequency |
 | Bandwidth (kHz) | `12.5` or `25` (analogue) |
@@ -75,6 +75,7 @@ The first 28 are the OpenGD77 ones, the last 3 OpenDMR's.
 | Force DMO | **OpenDMR**: DMR forced direct mode, `Yes` / `No` |
 | RAN | **OpenDMR**: NXDN's RAN, 0 - 63, empty: 1 (0: receive any RAN) |
 | CAN | **OpenDMR**: M17's channel access number, 0 - 15, empty: 0 (transmitted; receive: not filtered) |
+| DG-ID | **OpenDMR**: YSF's DG-ID, 0 - 99, empty: 0 (transmitted; receive: not filtered) |
 
 `Yes / No` columns also take `True / False`, `1 / 0`.
 
