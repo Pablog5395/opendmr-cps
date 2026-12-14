@@ -3,6 +3,7 @@
 
   py serve.py [port]
 
+/js/lang/index.js is made here from the language files of js/lang/ (build.py makes the same for the one-file pages).
 Besides the pages, /tle/amsat gives AMSAT's current TLE file (amsat.org does not let pages of other sites read it): the
 one address this server fetches, kept an hour.
 """
@@ -12,13 +13,28 @@ import time
 import urllib.request
 from pathlib import Path
 
+import build
+
 AMSAT_URL = 'https://www.amsat.org/tle/current/nasabare.txt'
 CACHE_S = 3600
 cache = {'time': 0.0, 'data': b''}
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    def send_text(self, body, kind):
+        self.send_response(200)
+        self.send_header('Content-Type', kind)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
+        if self.path.split('?')[0] == '/js/lang/index.js':
+            return self.send_text(build.lang_index().encode('utf-8'), 'text/javascript; charset=utf-8')
+        if self.path.split('?')[0] in ('/', '/index.html'):
+            html = build.with_lang_codes((build.ROOT / 'index.html').read_text(encoding='utf-8'))
+            return self.send_text(html.encode('utf-8'), 'text/html; charset=utf-8')
         if self.path.split('?')[0] != '/tle/amsat':
             return super().do_GET()
         try:

@@ -9,6 +9,7 @@ Chrome and Edge give a file:// page the serial port, but not the JS modules it i
 module wrapped in a function giving its exports. Only the forms this code uses are handled: `import {a, b as c} from
 './x.js'`, `import * as X from './x.js'`, and `export` before function, async function, class and const.
 """
+import json
 import re
 import sys
 from pathlib import Path
@@ -19,7 +20,35 @@ LINK = '<link rel="stylesheet" href="css/app.css">'
 SCRIPT = '<script type="module" src="js/app.js"></script>'
 
 IMPORT = re.compile(r"^import\s+(\*\s+as\s+(\w+)|\{([^}]*)\})\s+from\s+'([^']+)';\s*$", re.M)
-EXPORT = re.compile(r'^export\s+(?:async\s+function\*?|function\*?|class|const|let)\s+(\w+)', re.M)
+EXPORT = re.compile(r'^export\s+(?:async\s+function\*?|function\*?|class|const|let)\s+([\w$]+)', re.M)
+
+
+LANG_DIR = ROOT / 'js' / 'lang'
+LANG_INDEX = LANG_DIR / 'index.js'  # not on disk: made from the language files (serve.py serves the same)
+LANG_CODES = '[/* the codes of js/lang/ */]'  # in index.html: filled by with_lang_codes()
+
+
+def lang_files():
+    """The language files of js/lang/, English first, then by file name (each named after its code: test-i18n.mjs)"""
+    files = sorted((p for p in LANG_DIR.glob('*.js') if p != LANG_INDEX), key=lambda p: (p.stem != 'en', p.stem))
+    if not any(p.stem == 'en' for p in files):
+        sys.exit(f'{LANG_DIR}: no en.js, the base language')
+    return files
+
+
+def with_lang_codes(html):
+    """index.html with the language codes in its first script (the page's language before the code runs)"""
+    assert html.count(LANG_CODES) == 1
+    return html.replace(LANG_CODES, json.dumps([p.stem for p in lang_files()]))
+
+
+def lang_index():
+    """js/lang/index.js: every language file of js/lang/, English first, then by file name"""
+    files = lang_files()
+    names = ['lang_' + re.sub(r'\W', '_', p.stem) for p in files]
+    return ('// made by build.py / serve.py from the files of js/lang/\n' +
+            ''.join(f"import {{LANG as {n}}} from './{p.name}';\n" for p, n in zip(files, names)) +
+            f'export const LANGS = [{", ".join(names)}];\n')
 
 
 def var(path):
@@ -33,7 +62,7 @@ def bundle(entry):
         if path in done:
             return
         done.add(path)
-        text = path.read_text(encoding='utf-8')
+        text = lang_index() if path == LANG_INDEX.resolve() else path.read_text(encoding='utf-8')
         for m in IMPORT.finditer(text):
             visit((path.parent / m.group(4)).resolve())
         order.append((path, text))
@@ -65,6 +94,7 @@ def page_shell():
     assert html.count(LINK) == 1 and html.count(SCRIPT) == 1
     html, hints = re.subn(r'<script id="file-hint">.*?</script>\n', '', html, flags=re.S)
     assert hints == 1
+    html = with_lang_codes(html)
     return html.replace('<head>', '<head>\n<!-- made by build.py / release.py from index.html, css/ and js/: edit those -->', 1)
 
 

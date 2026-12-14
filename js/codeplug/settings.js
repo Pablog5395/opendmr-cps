@@ -3,9 +3,17 @@
 // only with the magic number right, and resets any field out of its range (settings.c check_ranges): every field is
 // read, changed in its bits only, and written back.
 
+import {DTMF_DURATIONS} from './layout.js';
+
 export const SETTINGS = 0x604B;
 export const SETTINGS_SIZE = 108;
 const MAGIC = 0x477B;
+export const DTMF_DURATIONS_SIZE = 5;
+// OpenDMR's own options the OpenGD77 settings have no room for (src/services/extra_options.h): magic "OPT1", bits, ...;
+// only a block the radio wrote (its magic) is changed, in its bits only
+export const EXTRA_OPTIONS = 0x6140;
+export const EXTRA_OPTIONS_SIZE = 16;
+const EXTRA_MAGIC = 0x3154504F;
 
 const ONOFF = [[0, 'Off', '关', 'Desactivado'], [1, 'On', '开', 'Activado']];
 const TONES = [[0, 'Off', '关', 'Desactivado'], [1, 'Beep', '单音', 'Pitido'], [2, 'Double', '双音', 'Doble'], [3, 'Rising', '上升', 'Ascendente'], [4, 'Falling', '下降', 'Descendente'],
@@ -15,7 +23,8 @@ const tenths = (v) => `${Math.floor(v / 10)}.${v % 10}s`;
 const db3 = (v) => `${(2 - v) * 3}dB`;
 
 // An item: o offset, s size (1, 2, 4), b [shift, mask] in that field, signed; c choices [value, en, zh, es], or a number
-// n [min, max] with f(value) -> its label; inv: a bool shown the other way round; when(s): applies
+// n [min, max] with f(value) -> its label; inv: a bool shown the other way round; when(s): applies; at: the field's
+// base address when not SETTINGS
 export const GROUPS = [
     {key: 'general', en: 'General', zh: '通用', es: 'General', items: [
         {id: 'keyLong', en: 'Key long', zh: '长按', es: 'Pulsación larga', o: 103, s: 1, n: [1, 90], f: tenths},
@@ -34,9 +43,8 @@ export const GROUPS = [
             when: (g) => g('apo') !== 0},
         {id: 'satellite', en: 'Satellite', zh: '卫星', es: 'Satélite', o: 36, s: 4, b: [9, 1], c: [[0, 'Manual', '手动', 'Manual'], [1, 'Auto', '自动', 'Automático']]},
         {id: 'gps', en: 'GPS', zh: 'GPS', es: 'GPS', o: 106, s: 1, c: [[0, 'Not detected', '未检测到', 'No detectado'], [1, 'Off', '关', 'Desactivado'], [2, 'On', '开', 'Activado'], [3, 'NMEA', 'NMEA', 'NMEA']]},
-        {id: 'language', en: 'Language', zh: '语言', es: 'Idioma', o: 36, s: 4, b: [19, 1], c: [
-            [0, 'English', 'English', 'English'], [1, '中文', '中文', '中文'], [2, 'Español', '西班牙语', 'Español'],
-        ]},
+        // a language code: English, or a language file in the radio (the Languages page); the page builds its list
+        {id: 'language', en: 'Language', zh: '语言', es: 'Idioma', o: 36, s: 4, b: [19, 1], language: true},
     ]},
     {key: 'radio', en: 'Radio', zh: '电台', es: 'Radio', items: [
         {id: 'bandLimits', en: 'Band limits', zh: '频段限制', es: 'Límites de banda', o: 79, s: 1, c: [[0, 'Off', '关', 'Desactivado'], [1, 'On', '开', 'Activado'], [2, 'CPS', 'CPS', 'CPS']]},
@@ -46,6 +54,7 @@ export const GROUPS = [
         {id: 'scanMode', en: 'Scan mode', zh: '扫描方式', es: 'Modo de escaneo', o: 80, s: 1, c: [[0, 'Hold', '保持', 'Mantener'], [1, 'Pause', '暂停', 'Pausar'], [2, 'Stop', '停止', 'Detener']]},
         {id: 'scanOnBoot', en: 'Scan on boot', zh: '开机扫描', es: 'Scan al inicio', o: 36, s: 4, b: [7, 1], c: ONOFF},
         {id: 'bootScreen', en: 'Boot screen', zh: '开机画面', es: 'Pantalla de inicio', o: 36, s: 4, b: [2, 1], c: ONOFF},
+        {id: 'dualWatch', en: 'Dual Watch', zh: '双守', es: 'Doble escucha', o: 36, s: 4, b: [10, 1], c: ONOFF},
         {id: 'sqlVhf', en: 'VHF squelch', zh: 'VHF静噪', es: 'Squelch VHF', o: 98, s: 1, n: [1, 21], f: (v) => `${(v - 1) * 5}%`},
         {id: 'sql220', en: '220 squelch', zh: '220静噪', es: 'Squelch 220', o: 99, s: 1, n: [1, 21], f: (v) => `${(v - 1) * 5}%`},
         {id: 'sqlUhf', en: 'UHF squelch', zh: 'UHF静噪', es: 'Squelch UHF', o: 100, s: 1, n: [1, 21], f: (v) => `${(v - 1) * 5}%`},
@@ -66,6 +75,9 @@ export const GROUPS = [
             c: [0, 5, 10, 15, 20, 25, 30].map((v) => [v, v ? `${v}s` : 'Off', v ? `${v}s` : '关', v ? `${v}s` : 'Desactivado'])},
         {id: 'autoNight', en: 'Auto night', zh: '自动夜间', es: 'Modo nocturno auto', o: 36, s: 4, b: [15, 1], c: ONOFF},
         {id: 'leds', en: 'LEDs', zh: '指示灯', es: 'LEDs', o: 36, s: 4, b: [6, 1], c: ONOFF, inv: true},
+        // the green LED flashes while idle (OpenDMR #415): bit 9 of our extra options
+        {id: 'standbyLed', en: 'Standby LED', zh: '待机指示灯', es: 'LED en espera', at: EXTRA_OPTIONS, o: 4, s: 4,
+            b: [9, 1], c: ONOFF},
         {id: 'timezone', en: 'Timezone', zh: '时区', es: 'Zona horaria', o: 12, s: 1, b: [0, 127],
             c: Array.from({length: 105}, (_, i) => {
                 const q = i - 48;
@@ -73,6 +85,9 @@ export const GROUPS = [
                 return [64 + q, label, label, label];
             })},
         {id: 'time', en: 'Time shown', zh: '时间显示', es: 'Hora mostrada', o: 12, s: 1, b: [7, 1], c: [[0, 'UTC', 'UTC', 'UTC'], [1, 'Local', '本地', 'Local']]},
+        // P25 callers looked up in the DMR IDs and contacts (off: their ID only; OpenDMR #126): bit 7 set = off
+        {id: 'p25IdLookup', en: 'P25 ID lookup', zh: 'P25 查呼号', es: 'Búsqueda ID P25', at: EXTRA_OPTIONS, o: 4, s: 4,
+            b: [7, 1], c: ONOFF, inv: true},
     ]},
     {key: 'sound', en: 'Sound', zh: '声音', es: 'Sonido', items: [
         {id: 'prompt', en: 'Prompt', zh: '提示', es: 'Avisos', o: 95, s: 1, c: [[0, 'Silent', '静音', 'Silencio'], [1, 'Beep', '提示音', 'Pitido'], [2, 'No keys', '无按键音', 'Sin teclas']]},
@@ -90,7 +105,9 @@ export const GROUPS = [
         {id: 'voxThreshold', en: 'VOX threshold', zh: '声控门限', es: 'Umbral VOX', o: 93, s: 1, n: [0, 13], f: (v) => (v ? String(v) : ['Off', '关', 'Desactivado'])},
         {id: 'voxTail', en: 'VOX tail', zh: '声控拖尾', es: 'Retardo VOX', o: 94, s: 1, n: [1, 10], f: (v) => `${(v / 2).toFixed(1)}s`,
             when: (g) => g('voxThreshold') !== 0},
-        {id: 'dmrRxAgc', en: 'DMR Rx AGC', zh: 'DMR接收AGC', es: 'AGC Rx DMR', o: 82, s: 1, n: [0, 8], f: (v) => (v ? `${(v - 1) * 3}dB` : ['Off', '关', 'Desactivado'])},
+        // Rx AGC on every digital mode (OpenDMR #448): named levels; the firmware loads an older 6 - 8 as 5
+        {id: 'dmrRxAgc', en: 'Rx AGC', zh: '接收AGC', es: 'AGC Rx', o: 82, s: 1,
+            c: [[0, 'Off', '关', 'Desactivado'], [1, 'Very soft', '很轻', 'Muy suave'], [2, 'Soft', '轻', 'Suave'], [3, 'Medium', '中', 'Medio'], [4, 'Loud', '响', 'Fuerte'], [5, 'Max', '最大', 'Máximo']]},
     ]},
     {key: 'aprs', en: 'APRS', zh: 'APRS', es: 'APRS', items: [
         {id: 'aprsMode', en: 'Mode', zh: '模式', es: 'Modo', o: 40, s: 4, b: [29, 7],
@@ -109,6 +126,21 @@ export const GROUPS = [
         {id: 'aprsTurnSlope', en: 'Turn slope', zh: '转弯斜率', es: 'Pendiente de giro', o: 40, s: 4, b: [8, 255], n: [1, 255], f: (v) => `${v * 10}°/v`, input: true},
         {id: 'aprsTurnTime', en: 'Turn time', zh: '转弯时间', es: 'Tiempo de giro', o: 40, s: 4, b: [0, 255], n: [5, 180], f: (v) => `${v}s`, input: true},
     ]},
+    // The DTMF timing: not in the settings but the 5 bytes of the signalling settings at DTMF_DURATIONS (at), as the
+    // firmware reads them (codeplug.c codeplug_get_dtmf_durations()); read: what it takes for a value out of range
+    // (the rate 5 since OpenDMR 0.9.4, 2 before)
+    {key: 'dtmf', en: 'DTMF', zh: 'DTMF', es: 'DTMF', items: [
+        {id: 'dtmfRate', en: 'Rate', zh: '速率', es: 'Velocidad', at: DTMF_DURATIONS, o: 3, s: 1, n: [1, 10],
+            f: (v) => [`${v} digits/s`, `每秒 ${v} 位`, `${v} dígitos/s`], read: (v) => ((v < 1 || v > 10) ? 5 : v)},
+        {id: 'dtmfDelay', en: 'First digit delay', zh: '首位延时', es: 'Retardo primer dígito', at: DTMF_DURATIONS, o: 0, s: 1,
+            n: [0, 10], f: (v) => `${v * 100}ms`, read: (v) => ((v > 10) ? 5 : v)},
+        {id: 'dtmfFirst', en: 'First digit longer', zh: '首位加长', es: 'Primer dígito más largo', at: DTMF_DURATIONS, o: 1, s: 1,
+            n: [0, 100], f: (v) => `${v * 10}ms`, read: (v) => ((v > 100) ? 0 : v)},
+        {id: 'dtmfStarHash', en: '* and # longer', zh: '* 和 # 加长', es: '* y # más largos', at: DTMF_DURATIONS, o: 2, s: 1,
+            n: [0, 100], f: (v) => `${v * 10}ms`, read: (v) => ((v > 100) ? 0 : v)},
+        {id: 'dtmfTail', en: 'Hold after last', zh: '末位后保持', es: 'Espera tras el último', at: DTMF_DURATIONS, o: 4, s: 1,
+            n: [0, 10], f: (v) => `${v * 100}ms`, read: (v) => ((v > 10) ? 5 : v)},
+    ]},
 ];
 
 const BY_ID = new Map(GROUPS.flatMap((g) => g.items).map((i) => [i.id, i]));
@@ -117,10 +149,12 @@ export class RadioSettings {
     constructor(img) {
         this.img = img;
         this.dirty = false;
+        this.dtmfDirty = false; // the DTMF timing (written on its own: not in the settings)
+        this.extraDirty = false; // OpenDMR's extra options block (written on its own)
         this.languageDirty = false;
         const item = BY_ID.get('language');
         const v = this.field(item);
-        this.language = (Math.floor(v / (2 ** item.b[0])) & item.b[1]);
+        this.language = (Math.floor(v / (2 ** item.b[0])) & item.b[1]) ? 'zh' : 'en'; // bit 19: Chinese
     }
 
     get valid() {
@@ -128,8 +162,15 @@ export class RadioSettings {
         return ((b[SETTINGS] | (b[SETTINGS + 1] << 8) | (b[SETTINGS + 2] << 16) | (b[SETTINGS + 3] << 24)) >>> 0) === MAGIC;
     }
 
+    // the radio has written its extra options block (else it would not take one: its defaults until a menu changes one)
+    get extraValid() {
+        const b = this.img;
+        const at = EXTRA_OPTIONS;
+        return ((b[at] | (b[at + 1] << 8) | (b[at + 2] << 16) | (b[at + 3] << 24)) >>> 0) === EXTRA_MAGIC;
+    }
+
     field(item) {
-        const at = SETTINGS + item.o;
+        const at = (item.at ?? SETTINGS) + item.o;
         let v = 0;
         for (let i = item.s - 1; i >= 0; i--) {
             v = (v * 256) + this.img[at + i];
@@ -138,7 +179,7 @@ export class RadioSettings {
     }
 
     setField(item, v) {
-        const at = SETTINGS + item.o;
+        const at = (item.at ?? SETTINGS) + item.o;
         for (let i = 0; i < item.s; i++) {
             this.img[at + i] = v % 256;
             v = Math.floor(v / 256);
@@ -153,6 +194,9 @@ export class RadioSettings {
         let v = this.field(item);
         if (item.b) {
             v = Math.floor(v / (2 ** item.b[0])) & item.b[1];
+            if (item.inv) { // the bit says the opposite of its label (LEDs disabled, CRC ignored, no lookup)
+                v = v ? 0 : 1;
+            }
         } else if (item.signed && v >= 0x80) {
             v -= 0x100;
         }
@@ -161,7 +205,7 @@ export class RadioSettings {
 
     set(id, value) {
         if (id === 'language') {
-            const v = Number(value);
+            const v = String(value);
             this.language = v;
             this.languageDirty = true;
             this.dirty = true;
@@ -170,7 +214,7 @@ export class RadioSettings {
             const [shift, mask] = item.b;
             const word = this.field(item);
             const unit = 2 ** shift;
-            const bit = (v === 1 ? 1 : 0);
+            const bit = (v === 'zh' ? 1 : 0);
             const updated = (word - ((Math.floor(word / unit) & mask) * unit)) + (bit * unit);
             this.setField(item, updated);
             return;
@@ -179,6 +223,9 @@ export class RadioSettings {
         let v = Number(value);
         if (item.b) {
             const [shift, mask] = item.b;
+            if (item.inv) {
+                v = v ? 0 : 1;
+            }
             const word = this.field(item);
             const unit = 2 ** shift;
             v = (word - ((Math.floor(word / unit) & mask) * unit)) + ((v & mask) * unit);
@@ -193,10 +240,25 @@ export class RadioSettings {
                 this.setField(BY_ID.get('brightOff'), Math.max(0, lowest - 1));
             }
         }
+        if (item.at === EXTRA_OPTIONS) {
+            this.extraDirty = true;
+            return;
+        }
+        if (item.at === DTMF_DURATIONS) {
+            // all five as shown (a value out of range is written as the firmware takes it)
+            for (const other of GROUPS.find((g) => g.key === 'dtmf').items) {
+                this.setField(other, this.get(other.id));
+            }
+            this.dtmfDirty = true;
+            return;
+        }
         this.dirty = true;
     }
 
     applies(item) {
+        if ((item.at === EXTRA_OPTIONS) && !this.extraValid) {
+            return false;
+        }
         return !item.when || item.when((id) => this.get(id));
     }
 }

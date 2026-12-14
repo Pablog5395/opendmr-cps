@@ -1,5 +1,270 @@
 # Changelog / 版本记录
 
+## 0.14.4 (2026-12-09)
+
+Goes with OpenDMR 0.12.3. 配合 OpenDMR 0.12.3。
+
+- Unsaved changes: a dot on **Save file** and **Write radio** until the codeplug is saved or written, and "● " in the
+  tab title ([#79](https://github.com/va3bpf/opendmr-cps/pull/79), [#71](https://github.com/va3bpf/opendmr-cps/issues/71), thanks Jamyn).
+  未保存的修改：**保存文件** 和 **写入电台** 上显示一个圆点，保存或写入后消失，标签页标题前加 "● "（感谢 Jamyn）。
+- Settings → Display: **Standby LED**, the green LED flashes briefly every 4 s while the radio is idle
+  ([#80](https://github.com/va3bpf/opendmr-cps/pull/80), OpenDMR [#415](https://github.com/va3bpf/OpenDMR/issues/415)).
+  设置 → 显示：**待机指示灯**，空闲时绿灯每 4 秒短闪一下。
+- Settings: **Rx AGC** as named levels: Off, Very soft, Soft, Medium, Loud, Max
+  ([#83](https://github.com/va3bpf/opendmr-cps/pull/83), OpenDMR [#448](https://github.com/va3bpf/OpenDMR/pull/448)).
+  设置：**接收 AGC** 改为档位：关、很轻、轻、中、响、最大。
+
+## 0.14.3 (2026-12-07)
+
+Goes with OpenDMR 0.12.2. 配合 OpenDMR 0.12.2。
+
+- Satellites: the ISS preset's APRS on **437.825 MHz** simplex, ARISS's frequency since late February 2026
+  ([#76](https://github.com/va3bpf/opendmr-cps/pull/76), OpenDMR [#394](https://github.com/va3bpf/OpenDMR/issues/394)).
+  An ISS already in a codeplug keeps 145.825: change its APRS frequencies on the Satellites page.
+  卫星：ISS 预设的 APRS 改为 **437.825 MHz** 同频收发（ARISS 从 2026 年 2 月下旬起用这个频率）。已经写进 codeplug 的 ISS 仍是
+  145.825，请在卫星页面里改它的 APRS 频率。
+- VFO page: a VFO whose power follows the default power is shown so, and no longer saved as its own power just by
+  opening the page ([#74](https://github.com/va3bpf/opendmr-cps/pull/74), thanks Jamyn).
+  VFO 页面：跟随默认功率的 VFO 正确显示，只打开页面不会再把它存成自己的功率（感谢 Jamyn）。
+- Text messages: one deleted while Write radio is running is no longer lost from the delete list; it goes with the
+  next write ([#75](https://github.com/va3bpf/opendmr-cps/pull/75), thanks Jamyn).
+  短信：写入电台过程中删除的短信不会再漏掉，下次写入时删除（感谢 Jamyn）。
+
+## 0.14.2 (2026-12-06)
+
+Goes with OpenDMR 0.12.1. 配合 OpenDMR 0.12.1。
+
+- DCS: the 104 standard codes, not 83 ([#69](https://github.com/va3bpf/opendmr-cps/pull/69), with OpenDMR
+  [#378](https://github.com/va3bpf/OpenDMR/pull/378)): 036, 053, 122 ... are in the tone lists and CSV import. With
+  firmware before 0.12.1 these 21 codes go out as an empty DCS word.
+  DCS：104 个标准码，不再是 83 个：036、053、122 等出现在亚音列表和 CSV 导入里。0.12.1 以前的固件发这 21 个码时是空的 DCS 字。
+- Radio settings → Display → **P25 ID lookup** ([#68](https://github.com/va3bpf/opendmr-cps/pull/68), OpenDMR
+  [#357](https://github.com/va3bpf/OpenDMR/pull/357)). Fix: "LEDs" and "DMR CRC" were shown inverted and written back
+  inverted.
+  电台设置 → 显示 → **P25 查呼号**。修复："指示灯" 和 "DMR校验" 显示反了，写回去也是反的。
+- CSV DCS test updated for the 104 codes ([#70](https://github.com/va3bpf/opendmr-cps/pull/70), thanks Jamyn).
+  CSV DCS 测试改为 104 个码（感谢 Jamyn）。
+
+## 0.14.1 (2026-12-05)
+
+Goes with OpenDMR 0.12.0: use this one to update a radio to OpenDMR 0.12.0. 配合 OpenDMR 0.12.0：把电台升级到 OpenDMR
+0.12.0 请用这一版。
+
+- Flasher ([#65](https://github.com/va3bpf/opendmr-cps/pull/65)): after an update, the watchdog is turned off on the
+  firmware's new cable command line (OpenDMR 0.12.0), and as before for an older firmware. With CPS 0.14.0 an update to
+  OpenDMR 0.12.0 is written but ends with "the radio did not come back" (power it off and on).
+  刷机：升级完成后，用固件新的数据线命令行关看门狗（OpenDMR 0.12.0），旧固件仍按原来的方式。用 CPS 0.14.0 升级到 OpenDMR
+  0.12.0 时固件能写进去，但最后会报"电台没回来"（关机再开即可）。
+- Reads and writes checked with the radio's sector CRCs ([#55](https://github.com/va3bpf/opendmr-cps/pull/55), in
+  [#64](https://github.com/va3bpf/opendmr-cps/pull/64)): a byte garbled on the cable is read again or written again.
+  读写用电台的扇区 CRC 校验：线上错了的字节会重读或重写。
+- One codeplug read or write at a time ([#53](https://github.com/va3bpf/opendmr-cps/pull/53)); VFOs follow deleted or
+  replaced contacts and TG lists ([#52](https://github.com/va3bpf/opendmr-cps/pull/52)); CSV import reports names
+  several records share ([#54](https://github.com/va3bpf/opendmr-cps/pull/54)) and clears DCS codes the radio can't send
+  ([#61](https://github.com/va3bpf/opendmr-cps/pull/61)). Thanks Jamyn.
+  同一时间只进行一个读写；删除或替换联系人、TG 列表时 VFO 的引用也跟着改；CSV 导入时提示重名记录，并清掉电台发不出的 DCS 码。感谢 Jamyn。
+
+## 0.14.0 (2026-12-04)
+
+Goes with OpenDMR 0.11.0. 配合 OpenDMR 0.11.0。
+
+- D-STAR ([#56](https://github.com/va3bpf/opendmr-cps/pull/56)): channels in mode D-STAR; a channel's route (direct, or
+  via the repeater of the D-STAR settings), also in the channel list and the CSV ("D-STAR Repeater"); General → D-STAR:
+  the repeater's callsign and module, MY2, YOUR and the message the radio sends.
+  D-STAR：信道可选 D-STAR 模式；每个信道选直连或经 D-STAR 设置里的中继（信道列表和 CSV 的「D-STAR Repeater」列也有）；
+  常规 → D-STAR：中继呼号和模块、MY2、YOUR，以及电台发送的短消息。
+- Contributing rules ([#57](https://github.com/va3bpf/opendmr-cps/pull/57)): CONTRIBUTING.md; untested pull requests,
+  drafts older than 7 days and pull requests to main are closed.
+  贡献规则：新增 CONTRIBUTING.md；没测过的 PR、超过 7 天的草稿和提到 main 的 PR 会被关闭。
+
+## 0.13.3 (2026-12-03)
+
+Fixes for 0.13.2; goes with OpenDMR 0.10.4. 0.13.2 的修复，配合 OpenDMR 0.10.4。
+
+- Radio settings ([#47](https://github.com/va3bpf/opendmr-cps/pull/47), [#45](https://github.com/va3bpf/opendmr-cps/issues/45),
+  thanks Jamyn): the page shows its settings again; in 0.13.2 it showed only the group buttons once radio settings
+  were read or opened ("groupName is not defined").
+  电台设置：页面重新显示设置项；0.13.2 读取电台或打开带电台设置的文件后，只剩分组按钮（「groupName is not defined」）。
+- Write radio ([#46](https://github.com/va3bpf/opendmr-cps/pull/46), thanks Jamyn): changed custom data blocks (NXDN
+  ID, language, themes, satellites, scan lockouts, boot image) go into the radio's own chain by type, so a block the
+  radio added after the read (a side key assignment, the FM radio's list) is kept instead of overwritten. An edit
+  saved to a file before Write radio, or left by a failed write, is still written.
+  写入电台：改过的自定义数据块（NXDN ID、语言、主题、卫星、扫描屏蔽、开机画面）按类型放进电台自己的数据链，读取之后电台新加的块
+  （侧键设置、收音机列表）保留，不再被覆盖。写入前先保存了文件，或上次写入失败，改动仍然会写入。
+- The page declares the language it shows from the start ([#48](https://github.com/va3bpf/opendmr-cps/pull/48),
+  thanks Jamyn): Chrome no longer offers to translate it from Chinese.
+  页面一开始就声明显示的语言：Chrome 不再提示「从中文翻译」。
+
+## 0.13.2 (2026-12-02)
+
+Goes with OpenDMR 0.10.4. 配合 OpenDMR 0.10.4。
+
+- P25 trunking on a channel (OpenDMR 0.10.4, [#42](https://github.com/va3bpf/opendmr-cps/pull/42)): the channel
+  editor's P25 section has a **P25 trunking** checkbox: the channel is a trunked system's control channel, which the
+  radio follows and never transmits on (byte 50, bit 0x01). The channel list tags such channels, Channels.csv has a
+  `P25 Trunk` column at the end, and a P25 channel's contact is called its talkgroup / contact.
+  P25 集群跟随按信道设置（OpenDMR 0.10.4）：信道编辑器的 P25 一栏有「P25集群跟随」复选框：这个信道是集群的控制信道，电台跟随它，
+  不在它上面发射（第 50 字节 0x01）。信道列表给这样的信道加标签，Channels.csv 末尾多一列 `P25 Trunk`，P25 信道的联系人改称
+  「通话组 / 联系人」。
+- Review before writing ([#42](https://github.com/va3bpf/opendmr-cps/pull/42), the idea and code from
+  [#40](https://github.com/va3bpf/opendmr-cps/pull/40), mvisions): what the codeplug refers to that is not there (a
+  channel's contact, a zone's channel, a TG list's contact) and frequencies outside the radio's bands are listed
+  before a write; **Write anyway** goes on. A channel that never transmits (Rx only, a P25 control channel) isn't
+  checked for its Tx frequency.
+  写入前检查：码表里引用了不存在的东西（信道的联系人、区域里的信道、TG 列表里的联系人）、频率不在电台频段内时，写入前列出来；
+  「仍然写入」可以继续。不发射的信道（只收、P25 控制信道）不检查发射频率。
+- Flasher update ([#38](https://github.com/va3bpf/opendmr-cps/pull/38), [OpenDMR #267](https://github.com/va3bpf/OpenDMR/issues/267)):
+  a cable that passes the speed test but damages sectors or garbles replies at that speed makes the update go on one
+  speed slower (750000, 375000, 250000, 115200) instead of stopping.
+  刷机页的更新：写频线能通过速度测试、但在那个速度下写坏扇区或弄乱回复时，更新降一档速度继续（750000、375000、250000、115200），
+  不再停下。
+- APRS page ([#39](https://github.com/va3bpf/opendmr-cps/pull/39), [OpenDMR #269](https://github.com/va3bpf/OpenDMR/issues/269)):
+  the beacon frequency's help says what the firmware does with it.
+  APRS 页：信标频率的说明改成固件实际的做法。
+- YSF channels (firmware 0.10.0 and later, opendmr_mode 0xA7): the mode in the channel and VFO editors and in CSV
+  (Channel Type `YSF`), with its DG-ID (0 - 99, column `DG-ID`). YSF has no talk group: contact and TG list are not
+  shown, and received calls are not filtered by the DG-ID. Stored as the firmware does: a digital channel with
+  byte 37 = 0xA7, the DG-ID in byte 44 and the tag 0xB0 in byte 42. Without the CPS a YSF channel read and written
+  back became a DMR channel.
+  YSF 信道（固件 0.10.0 及以后，opendmr_mode 0xA7）：信道和 VFO 编辑、CSV（Channel Type `YSF`）都可以选，并可填
+  DG-ID（0 - 99，`DG-ID` 列）。YSF 没有 talk group：不显示联系人和 TG 列表，接收也不按 DG-ID 过滤。存法和固件一致：
+  数字信道，第 37 字节 0xA7，DG-ID 在第 44 字节，第 42 字节标记 0xB0。以前 YSF 信道经 CPS 读写一次会变成 DMR 信道。
+- Interface languages: one file per language in `js/lang/` (`en.js` has every text; a text another language leaves
+  out shows in English). serve.py, build.py and release.py find the files there: a new file is a new language,
+  nothing else to change. The language button is now a menu of them; the browser's language picks the first one.
+  界面语言：每种语言一个文件，放在 `js/lang/`（`en.js` 有全部文字；其他语言缺的文字显示英文）。serve.py、build.py、release.py
+  自动找到这些文件：加一个文件就多一种语言，不用改别处。语言按钮改成列出这些语言的下拉菜单；首次打开按浏览器语言选择。
+- Sources: `js/app.js` split up: one file per page in `js/ui/pages/`, the shared parts in `js/ui/` (`dom.js`: the
+  DOM and form helpers; `state.js`: the codeplug, the link, the radio as `app.*`; `radio.js`: connect, read, write;
+  `files.js`: codeplug and CSV files). `app.js` keeps the start and the page switch. The page works as before.
+  源码：拆分 `js/app.js`：每个页面一个文件，放在 `js/ui/pages/`；共用部分放在 `js/ui/`（`dom.js`：DOM 和表单工具；`state.js`：
+  码表、连接、电台等共享状态，写作 `app.*`；`radio.js`：连接和读写电台；`files.js`：码表文件和 CSV）。`app.js` 只留启动和页面切换。
+  页面功能不变。
+- Sources: the parts the pages repeated are shared: `download()` (the codeplug, CSV, messages, satellites, themes,
+  receive and debug logs) lets the file's URL go a moment after the click, as some browsers need; `pickFiles()`
+  for the file choosers; `localText()` for the texts kept with the radio's menus and the themes, so a new language
+  shows English there. Themes page: the built-in themes show their Spanish names.
+  源码：各页面重复的部分改成共用：`download()`（码表、CSV、短信、卫星、主题、接收日志和调试日志）在点击后稍等再释放文件的 URL，
+  有的浏览器需要这样；`pickFiles()` 用于选文件；`localText()` 用于电台菜单和主题自带的多语言文字，新加的语言在那里显示英文。
+  主题页：内置主题显示西班牙语名称。
+- Русский interface ([#32](https://github.com/va3bpf/opendmr-cps/pull/32), mvisions): `js/lang/ru.js`; the texts it
+  does not have yet (the debug log) show in English. `tools/web/tests/test-i18n.mjs` checks every language file
+  against `en.js`: no unknown key, the same placeholders.
+  俄语界面（[#32](https://github.com/va3bpf/opendmr-cps/pull/32)，mvisions）：`js/lang/ru.js`；还没翻译的文字（调试日志）显示英文。
+  `tools/web/tests/test-i18n.mjs` 对照 `en.js` 检查每个语言文件：没有多余的 key，占位符一致。
+- Toolbar: two rows whenever one does not fit, measured, not from 900 px down: the width depends on the language (at
+  1080 - 1366 px Connect / Read / Write and the language menu were cut off even in English). Sidebar: a longer page
+  name takes two lines, and the sidebar scrolls when the window is low.
+  工具栏：一行放不下时就分两行（按实际宽度判断，不再固定在 900 px 以下）：需要的宽度随语言变化（1080 - 1366 px 时连英文界面的
+  连接 / 读取 / 写入和语言菜单也会被挤出去）。侧边栏：较长的页面名称分两行显示；窗口较矮时侧边栏可滚动。
+
+## 0.13.1 (2026-11-28)
+
+- Debug page: "Save the log" reads the radio's debug log (needs OpenDMR 0.10.2: the lines the firmware writes where
+  something fails), saves it as a text file to attach to an issue and shows the last lines
+  ([OpenDMR #225](https://github.com/va3bpf/OpenDMR/pull/225)).
+  调试页：「保存日志」读出电台的调试日志（需要 OpenDMR 0.10.2：固件在出错的地方写下的记录），存成文本文件附到 issue 里，并显示最后几行。
+- Languages page: the font area goes on to 0x68C000 (OpenDMR 0.10.2), room for the new cjk.bin (3.75 MB, with the
+  24 px names of dual watch). An older firmware refuses the writes past its end: update the firmware first.
+  界面语言页：字库区延到 0x68C000（OpenDMR 0.10.2），放得下新的 cjk.bin（3.75 MB，带双守用的 24 号字）。旧固件写不进去，请先升级固件。
+- Radio settings: Dual Watch on / off (Radio group), and the settings page scrolls inside its panel.
+  电台设置：双守开关（电台组）；设置页在面板内滚动。
+- Toolbar: below 900 px it no longer overflows: the buttons split into two rows at the group division, always visible.
+  Row 1: brand + New / Open / Save / CSV. Row 2: cable speed + Connect / Read / Write and the language.
+  工具栏：900 px 以下不再横向溢出：按钮按分组分成两行，始终可见。第一行：品牌 + 新建 / 打开 / 保存 / CSV；
+  第二行：写频线速度 + 连接 / 读取 / 写入和语言。
+- Radio settings: the DTMF timing ([OpenDMR #177](https://github.com/va3bpf/OpenDMR/issues/177)): digits a second,
+  the delay before the first digit, the first digit and * / # longer, the hold after the last one. A codeplug from
+  another tool can have a slow rate there (1 or 2 digits a second: a node number takes 4 - 9 s); 5 digits a second
+  is our default. Values the radio can't use are shown as it takes them.
+  电台设置：DTMF 时序（[OpenDMR #177](https://github.com/va3bpf/OpenDMR/issues/177)）：每秒几位、首位前延时、首位和 * / # 加长、
+  末位后保持。其他写频软件写的码表里速率可能很慢（每秒 1 或 2 位，发一个节点号要 4 - 9 秒）；我们默认每秒 5 位。电台不能用的值，
+  按电台实际采用的值显示。
+- Radio settings: one group a page (General, Radio, Display, Sound, APRS, DTMF), chosen at the top.
+  电台设置：每组一页（通用、电台、显示、声音、APRS、DTMF），在页面顶部切换。
+- DCS: D346 in the tone lists, not D345 (not a DCS code: the radio sent no valid code with it); D345 in a codeplug
+  or a CSV file is read as D346 ([OpenDMR #206](https://github.com/va3bpf/OpenDMR/issues/206)).
+  DCS：亚音列表里是 D346，不是 D345（D345 不是 DCS 码，电台用它发不出有效的码）；码表或 CSV 里的 D345 读成 D346。
+
+## 0.13.0 (2026-11-24)
+
+- Messages page (needs OpenDMR 0.9.0): the radio's 16 quick texts edited (inserted with # while writing a message,
+  63 bytes each), its inbox and outbox read (32 messages each; the outbox with delivered / sent / not sent), the ones
+  ticked deleted, exported as CSV. A message is deleted only if it is still the same one on the radio, so one that
+  arrived after the read is never removed ([OpenDMR #156](https://github.com/va3bpf/OpenDMR/pull/156)).
+  短信页（需要 OpenDMR 0.9.0）：编辑电台的 16 条快捷短语（写短信时按 # 插入，每条 63 字节）；查看收件箱和发件箱（各 32 条，发件箱有
+  已送达 / 已发送 / 未发出状态）；勾选删除、导出 CSV。只有电台上仍是同一条短信时才会删除，读取之后新收到的短信不会被误删
+  （[OpenDMR #156](https://github.com/va3bpf/OpenDMR/pull/156)）。
+- Flasher page (thanks Pablo LU8HPA, [#11](https://github.com/va3bpf/opendmr-cps/pull/11)): update OpenDMR, install
+  it on a stock radio, back up and restore the program and data flash, all from the unzipped OpenDMR release folder,
+  over the toolbar's port and cable speed.
+  刷机页（感谢 Pablo LU8HPA，[#11](https://github.com/va3bpf/opendmr-cps/pull/11)）：用解压后的 OpenDMR 发布文件夹，通过工具栏的端口和
+  写频线速度，更新 OpenDMR、安装到原厂电台、备份和恢复程序 Flash 与数据 Flash。
+- Table cards with rounded corners; page heads one height, so the page no longer jumps when you switch
+  ([#18](https://github.com/va3bpf/opendmr-cps/pull/18)).
+  表格卡片改成圆角；各页标题栏高度一致，切换页面时不再跳动（[#18](https://github.com/va3bpf/opendmr-cps/pull/18)）。
+
+## 0.12.0 (2026-11-22)
+
+- Themes: Export theme saves the chosen theme (name, light or dark, colours) to a JSON file; Import themes adds such
+  files as your own themes, to share them
+  ([OpenDMR #117](https://github.com/va3bpf/OpenDMR/issues/117)).
+  主题：“导出主题”把选中的主题（名字、亮色或暗色、颜色）存成 JSON 文件；“导入主题”把这种文件加成自己的主题，方便分享
+  （[OpenDMR #117](https://github.com/va3bpf/OpenDMR/issues/117)）。
+- "No room for the themes in the custom data" with plenty of room: the radio's custom data area held invalid data
+  where a free place should be (zeros), and nothing could be added after it. Only when a change needs a new block
+  there, the CPS now asks whether to clear the invalid part (the valid blocks before it are kept); once written, it
+  doesn't ask again. A block of another length is no longer resized in place over the blocks after it
+  ([OpenDMR #124](https://github.com/va3bpf/OpenDMR/issues/124); also "no room for the NXDN ID", #16).
+  空间明明够却提示“no room for the themes in the custom data”：电台的自定义数据区里本该是空位的地方是无效数据（全 0），后面什么
+  都加不进去。现在只有在这次修改确实要新增数据块时，CPS 才会询问是否清除这部分无效数据（前面有效的块都保留）；写入一次以后就不
+  会再问。长度不同的同类数据块也不再原地改长度、覆盖后面的块（[OpenDMR #124](https://github.com/va3bpf/OpenDMR/issues/124)；
+  “no room for the NXDN ID” 也是这个原因，#16）。
+- Cable speed (toolbar, before Connect): “Auto speed” ticked as before (the fastest the cable keeps for the long writes, slower
+  when sectors fail), or, unticked, the speed typed in the box (115200 ... 1312500, the radio’s nearest) used for every read and write, the codeplug too; an
+  error says when the cable does not keep it. Kept in the browser. After a failed write the next try waits for the
+  radio to drop the request cut short ([OpenDMR #125](https://github.com/va3bpf/OpenDMR/issues/125)).
+  数据线速率（工具栏“连接电台”前面）：勾选“自动速率”（和以前一样，大量写入时用数据线能稳定工作的最快速率，扇区出错就降速），或者不勾选、在框里
+  填一个速率（115200 ~ 1312500，取电台最接近的速率），所有读写（包括码表）都用它；数据线不支持时会报错。设置保存在浏览器里。写入失败后先等电台丢掉被截断
+  的请求再重试（[OpenDMR #125](https://github.com/va3bpf/OpenDMR/issues/125)）。
+
+## 0.11.1 (2026-11-21)
+
+- Languages page: the languages and the Chinese font come from
+  [opendmr-languages](https://github.com/va3bpf/opendmr-languages) now (OpenDMR 0.8.1 no longer has a languages
+  folder in its zip): download it, choose its languages folder; the languages found are ticked.
+  语言页：语言和中文字库改从 [opendmr-languages](https://github.com/va3bpf/opendmr-languages) 下载（OpenDMR 0.8.1 的压缩包
+  里不再有 languages 文件夹）：下载后选它的 languages 文件夹，找到的语言默认勾选。
+
+## 0.11.0 (2026-11-21)
+
+- Boot screen image (General page): choose a picture, it becomes the radio's 240 x 320 power-on screen in 16
+  colours (custom data block type 1), or take the preset; shown when Radio settings -> Boot screen is on. Needs
+  OpenDMR 0.8.0 ([#14](https://github.com/va3bpf/opendmr-cps/pull/14), by vargasmiguel).
+  开机画面图片（“常规”页）：选一张图片，转换成电台 240 x 320、16 色的开机画面（自定义数据块类型 1），也可以用预设图案；
+  在“电台设置 → 开机画面”打开后显示。需要 OpenDMR 0.8.0。
+- Languages page: the radio's interface languages are files now (OpenDMR 0.8.0: the firmware has English only).
+  Choose the languages folder of the OpenDMR zip: Chinese and Spanish are ticked, Write puts them in the radio with
+  the font Chinese needs (cjk.bin, about 2 minutes); what the radio has already is not written again. A language
+  whose font is neither in the radio nor chosen is pointed out (the radio would show "??"). Languages and fonts in
+  the radio are listed and can be deleted. Radio settings: the language list is English and the radio's languages
+  (custom data "DT" 8, the language code).
+  语言页：电台界面语言现在是文件（OpenDMR 0.8.0：固件只带英文）。选择 OpenDMR 压缩包里的 languages 文件夹，中文和西班牙文
+  默认勾选，点“写入电台”就连同中文要用的字库（cjk.bin，约 2 分钟）一起写进电台；电台里已有的不重写。需要字库、而电台里没有也
+  没选到字库的语言会提醒（否则电台显示“??”）。可以查看和删除电台里的语言和字库。电台设置：语言列表是英文加电台里的语言
+  （自定义数据 “DT” 8，存语言代码）。
+
+## 0.10.0 (2026-11-20)
+
+- M17 channels (firmware with M17, opendmr_mode 0xA6): the mode in the channel and VFO editors, the CSV files
+  (Channel Type `M17`); a channel's CAN (0 - 15, column `CAN`). M17 transmits to ALL from the callsign under General.
+  Before, an M17 channel read into the CPS and written back became a DMR channel.
+  M17 信道（带 M17 的固件，opendmr_mode 0xA6）：信道和 VFO 编辑、CSV（Channel Type `M17`）都可以选；信道的 CAN（0 - 15，
+  `CAN` 列）。M17 发射的目的是广播 ALL，源呼号是“常规”里的呼号。以前 M17 信道经 CPS 读写一次会变成 DMR 信道。
+- DMR ID database: a sector write that fails is retried at lower cable speeds, and the speed in use is shown while
+  writing ([#9](https://github.com/va3bpf/opendmr-cps/pull/9), [#10](https://github.com/va3bpf/opendmr-cps/pull/10)).
+  DMR ID 数据库：某个扇区写入失败时自动降低写频线速度重试，写入时显示当前速度。
+
 ## 0.9.0 (2026-11-19)
 
 - Themes page: make your own colour themes for the radio (up to 8), recolour a built-in theme or hide it from the

@@ -2,29 +2,96 @@
 // the bytes they were read from; store() writes back only the fields this editor knows, so whatever else the firmware
 // or the OpenGD77 CPS keeps in them is left as it was.
 
+import * as SMS from './sms.js';
 import * as L from './layout.js';
 import {u16, setU16, u32, setU32, fromBcd, toBcd, readBcdBigEndian, writeBcdBigEndian, fill} from './bytes.js';
 import * as gb from '../gb2312.js';
 import {RadioSettings} from './settings.js';
 import * as SAT from './satellites.js';
 import * as TH from './themes.js';
+import * as BOOT from './boot_image.js';
 
-export const MODES = ['FM', 'DMR', 'P25', 'NXDN', 'AM', 'USB', 'LSB'];
-export const DIGITAL_MODES = ['DMR', 'P25', 'NXDN'];
-const OPENDMR_MODE_TAG = 0xA0;       // codeplug.c: byte 37, 0xA1 AM, 0xA2 USB, 0xA3 LSB; 0xA4 P25, 0xA5 NXDN (byte 24 digital)
+export const MODES = ['FM', 'DMR', 'P25', 'NXDN', 'M17', 'YSF', 'D-STAR', 'AM', 'USB', 'LSB'];
+export const DIGITAL_MODES = ['DMR', 'P25', 'NXDN', 'M17', 'YSF', 'D-STAR'];
+const OPENDMR_MODE_TAG = 0xA0;       // codeplug.c: byte 37, 0xA1 AM, 0xA2 USB, 0xA3 LSB; 0xA4 P25, 0xA5 NXDN, 0xA6 M17, 0xA7 YSF, 0xA8 D-STAR (byte 24 digital)
 const OPENDMR_MODE_P25 = 0xA4;
 const OPENDMR_MODE_NXDN = 0xA5;
+const OPENDMR_MODE_M17 = 0xA6;
+const OPENDMR_MODE_YSF = 0xA7;
+const OPENDMR_MODE_DSTAR = 0xA8;
 // NXDN's RAN (codeplug.h codeplug_nxdn_ran()): 0 - 63 in byte 44 (DMR's colour code); out of range: 1. 0 receives any
 export const NXDN_RAN_DEFAULT = 1;
 export const NXDN_RAN_MAX = 63;
+export const M17_CAN_MAX = 15; // M17's channel access number, byte 44 (codeplug.h codeplug_m17_can())
+// YSF's DG-ID (codeplug.h codeplug_ysf_dgid()): 0 - 99 in byte 44 (as P25's NAC), tagged in byte 42 with 0xB0;
+// without the tag the firmware uses 0. It is sent in the FICH's squelch code; received calls are not filtered by it.
+export const YSF_DGID_MAX = 99;
+const YSF_DGID_TAG = 0xB0;
+// D-STAR (codeplug.h codeplug_dstar_via_repeater()): bit 0 of byte 44, tagged in byte 42 with 0xB1: via the repeater or
+// hotspot of the D-STAR settings (RPT1 its callsign + module, RPT2 + G), else simplex (DIRECT)
+const DSTAR_TAG = 0xB1;
+// The D-STAR settings (OpenDMR services/dstar_radio.h dstar_settings_t, custom data block "DT" 10, 48 bytes): version 1,
+// the module, the repeater's callsign (8), MY2 (4), YOUR (8), the message (20), 6 reserved; text space padded
+export const DSTAR_BLOCK_TYPE = 0x4454000A;
+const DSTAR_BLOCK_LENGTH = 48;
 // The radio's NXDN ID (OpenDMR services/nxdn_id.c, a custom data block "DT" 6): version 1, 0, the ID little endian;
 // 0 or no block: the DMR ID
+// The D-STAR settings block <-> {module, repeater, my2, your, message} (strings, trailing spaces cut; module '' or
+// 'A' - 'Z'); no block or another version: all empty (the radio then sends to CQCQCQ, simplex)
+function readDstarSettings(b) {
+    const text = (from, n) => {
+        let s = '';
+        for (let i = 0; i < n; i++) {
+            const c = b[from + i];
+            s += (c >= 0x20 && c < 0x7F) ? String.fromCharCode(c) : ' ';
+        }
+        return s.replace(/ +$/, '');
+    };
+    if (!b || b[0] !== 1) {
+        return {module: '', repeater: '', my2: '', your: '', message: ''};
+    }
+    const m = String.fromCharCode(b[1]);
+    return {module: /[A-Z]/.test(m) ? m : '', repeater: text(2, 8), my2: text(10, 4), your: text(14, 8),
+        message: text(22, 20)};
+}
+
+function writeDstarSettings(d) {
+    const b = new Uint8Array(DSTAR_BLOCK_LENGTH);
+    const put = (from, n, s, upper = true) => {
+        const t = (upper ? (s || '').toUpperCase() : (s || ''));
+        for (let i = 0; i < n; i++) {
+            const c = i < t.length ? t.charCodeAt(i) : 0x20;
+            b[from + i] = (c >= 0x20 && c < 0x7F) ? c : 0x20;
+        }
+    };
+    b[0] = 1;
+    b[1] = /^[A-Z]$/.test((d.module || '').toUpperCase()) ? d.module.toUpperCase().charCodeAt(0) : 0x20;
+    put(2, 8, d.repeater);
+    put(10, 4, d.my2);
+    put(14, 8, d.your);
+    put(22, 20, d.message, false);
+    return b;
+}
+
+// store(): a new custom data block needed, but the area's chain of blocks is broken at `at` (#124)
+export class CustomDataDamaged extends Error {
+    constructor(at) {
+        super(`the custom data is damaged at 0x${(at - L.CUSTOM_DATA).toString(16)}: no room for new blocks`);
+        this.at = at;
+    }
+}
+
+const CUSTOM_EMPTY = 0xFFFFFFFF;   // a free place (type and length), the chain's end
+const CUSTOM_RETIRED = 0x4454FFFF; // a block replaced by one of another length: kept as space, read by nobody
 export const NXDN_ID_BLOCK_TYPE = 0x44540006;
 const NXDN_ID_BLOCK_LENGTH = 4;
-// The radio's interface language (OpenDMR services/language.c, a custom data block "DT" 4): version 1,
-// the language number (0 English, 1 Chinese, 2 Spanish); no block: bit 19 of bitfield_options
-export const LANGUAGE_BLOCK_TYPE = 0x44540004;
-const LANGUAGE_BLOCK_LENGTH = 2;
+// The radio's interface language (OpenDMR services/language.c): its code in the custom data block "DT" 8 (version 1,
+// 3 bytes 0, the code NUL padded to 8 bytes). Before it (and still followed when there) "DT" 4: version 1, a number
+// (0 English, 1 Chinese, 2 Spanish); no block: bit 19 of bitfield_options, Chinese
+export const LANGUAGE_BLOCK_TYPE = 0x44540008;
+const LANGUAGE_BLOCK_LENGTH = 12;
+const OLD_LANGUAGE_BLOCK_TYPE = 0x44540004;
+const OLD_LANGUAGES = ['en', 'zh', 'es'];
 // P25's NAC (codeplug.h codeplug_p25_nac()): 12 bits, low 8 in byte 44 (DMR's colour code), high 4 in byte 42 with
 // 0xA0 over them; not tagged (0x00 / 0xFF from the OpenGD77 CPS): 293
 export const P25_NAC_DEFAULT = 0x293;
@@ -37,12 +104,15 @@ export const STEPS_HZ = [2500, 5000, 6250, 10000, 12500, 25000, 30000, 50000];
 export const CTCSS = [670, 693, 719, 744, 770, 797, 825, 854, 885, 915, 948, 974, 1000, 1035, 1072, 1109, 1148, 1188,
     1230, 1273, 1318, 1365, 1413, 1462, 1514, 1567, 1598, 1622, 1655, 1679, 1713, 1738, 1773, 1799, 1835, 1862, 1899,
     1928, 1966, 1995, 2035, 2065, 2107, 2181, 2257, 2291, 2336, 2418, 2503, 2541];
-export const DCS = [0x023, 0x025, 0x026, 0x031, 0x032, 0x043, 0x047, 0x051, 0x054, 0x065, 0x071, 0x072, 0x073, 0x074,
-    0x114, 0x115, 0x116, 0x125, 0x131, 0x132, 0x134, 0x143, 0x152, 0x155, 0x156, 0x162, 0x165, 0x172, 0x174, 0x205,
-    0x223, 0x226, 0x243, 0x244, 0x245, 0x251, 0x261, 0x263, 0x265, 0x271, 0x306, 0x311, 0x315, 0x331, 0x343, 0x345,
-    0x351, 0x364, 0x365, 0x371, 0x411, 0x412, 0x413, 0x423, 0x431, 0x432, 0x445, 0x464, 0x465, 0x466, 0x503, 0x506,
-    0x516, 0x532, 0x546, 0x565, 0x606, 0x612, 0x624, 0x627, 0x631, 0x632, 0x654, 0x662, 0x664, 0x703, 0x712, 0x723,
-    0x731, 0x732, 0x734, 0x743, 0x754];
+// The 104 standard DCS codes (dcs_codes[] in tones.c, dcs_packed[] in trx_fd68xx.c)
+export const DCS = [0x023, 0x025, 0x026, 0x031, 0x032, 0x036, 0x043, 0x047, 0x051, 0x053, 0x054, 0x065, 0x071, 0x072,
+    0x073, 0x074, 0x114, 0x115, 0x116, 0x122, 0x125, 0x131, 0x132, 0x134, 0x143, 0x145, 0x152, 0x155,
+    0x156, 0x162, 0x165, 0x172, 0x174, 0x205, 0x212, 0x223, 0x225, 0x226, 0x243, 0x244, 0x245, 0x246,
+    0x251, 0x252, 0x255, 0x261, 0x263, 0x265, 0x266, 0x271, 0x274, 0x306, 0x311, 0x315, 0x325, 0x331,
+    0x332, 0x343, 0x346, 0x351, 0x356, 0x364, 0x365, 0x371, 0x411, 0x412, 0x413, 0x423, 0x431, 0x432,
+    0x445, 0x446, 0x452, 0x454, 0x455, 0x462, 0x464, 0x465, 0x466, 0x503, 0x506, 0x516, 0x523, 0x526,
+    0x532, 0x546, 0x565, 0x606, 0x612, 0x624, 0x627, 0x631, 0x632, 0x654, 0x662, 0x664, 0x703, 0x712,
+    0x723, 0x731, 0x732, 0x734, 0x743, 0x754];
 
 // Radio bands (codeplug.c bands[]), Hz: the airband receive only (the radio refuses to transmit there)
 export const BANDS = [[108000000, 136997500], [137000000, 180000000], [200000000, 279975000], [280000000, 520000000]];
@@ -67,6 +137,7 @@ const TA_TX_TS1_SHIFT = 0;          // flag1 (byte 48): talker alias Tx, 2 bits 
 const TA_TX_TS2_SHIFT = 2;
 export const TA_TX = ['Off', 'APRS', 'Text', 'APRS+Text'];
 const FLAG2_TS2 = 0x40;             // byte 49
+const FLAG3_P25_TRUNK = 0x01;       // byte 50: a P25 control channel (OpenDMR codeplug.h codeplug_channel_p25_trunk())
 const FLAG4_VOX = 0x40;             // byte 51
 const FLAG4_ZONE_SKIP = 0x20;
 const FLAG4_ALL_SKIP = 0x10;
@@ -92,7 +163,8 @@ export function toneFromCodeplug(v) {
         const tenths = fromBcd(v);
         return Number.isNaN(tenths) ? '' : (tenths / 10).toFixed(1);
     }
-    return 'D' + (v & 0x0FFF).toString(16).padStart(3, '0') + ((v & 0x4000) ? 'I' : 'N');
+    const code = ((v & 0x0FFF) === 0x345) ? 0x346 : (v & 0x0FFF); // D345 (not a DCS code) in older lists: D346 (#206)
+    return 'D' + code.toString(16).padStart(3, '0') + ((v & 0x4000) ? 'I' : 'N');
 }
 
 export function toneToCodeplug(text) {
@@ -102,7 +174,8 @@ export function toneToCodeplug(text) {
     }
     const dcs = /^D?([0-7]{3})([NI])$/.exec(t);
     if (dcs) {
-        return 0x8000 | parseInt(dcs[1], 16) | ((dcs[2] === 'I') ? 0x4000 : 0);
+        const code = (dcs[1] === '345') ? 0x346 : parseInt(dcs[1], 16); // D345: D346, as read
+        return 0x8000 | code | ((dcs[2] === 'I') ? 0x4000 : 0);
     }
     const hz = parseFloat(t);
     if (!Number.isFinite(hz) || hz < 60 || hz > 260) {
@@ -157,6 +230,39 @@ function setAscii(b, at, n, text) {
     [...String(text ?? '')].slice(0, n).forEach((c, i) => {
         b[at + i] = c.charCodeAt(0) & 0x7F;
     });
+}
+
+// The APRS symbols: the character (0x21 to 0x7E; its code minus 33 is the index in the config) and its name in the
+// primary table (APRS 1.0.1 appendix 2, aprs.org symbols); the alternate table gives the same characters other meanings
+export const APRS_SYMBOL_NAMES = {
+    '!': 'Police station', '#': 'Digipeater', '$': 'Phone', '%': 'DX cluster', '&': 'HF gateway',
+    "'": 'Small aircraft', '(': 'Mobile satellite station', ')': 'Wheelchair', '*': 'Snowmobile', '+': 'Red Cross',
+    ',': 'Boy Scouts', '-': 'House', '.': 'X', '/': 'Red dot', ':': 'Fire', ';': 'Campground', '<': 'Motorcycle',
+    '=': 'Railroad engine', '>': 'Car', '?': 'File server', '@': 'Hurricane forecast', A: 'Aid station', B: 'BBS',
+    C: 'Canoe', E: 'Eyeball', F: 'Tractor', G: 'Grid square', H: 'Hotel', I: 'TCP/IP', K: 'School', L: 'PC user',
+    M: 'MacAPRS', N: 'NTS station', O: 'Balloon', P: 'Police', R: 'RV', S: 'Space shuttle', T: 'SSTV', U: 'Bus',
+    V: 'ATV', W: 'Weather service site', X: 'Helicopter', Y: 'Yacht', Z: 'WinAPRS', '[': 'Person', '\\': 'DF triangle',
+    ']': 'Mailbox', '^': 'Large aircraft', _: 'Weather station', '`': 'Dish antenna', a: 'Ambulance', b: 'Bicycle',
+    c: 'Incident command post', d: 'Fire station', e: 'Horse', f: 'Fire truck', g: 'Glider', h: 'Hospital',
+    i: 'IOTA', j: 'Jeep', k: 'Truck', l: 'Laptop', m: 'Mic-E repeater', n: 'Node', o: 'EOC', p: 'Dog',
+    q: 'Grid square (2 x 2)', r: 'Repeater', s: 'Ship', t: 'Truck stop', u: 'Semi truck', v: 'Van',
+    w: 'Water station', x: 'xAPRS', y: 'Yagi at QTH',
+};
+
+// [character, label] for the symbol picker: every character of the two tables, its name when it has one
+export function aprsSymbolChoices() {
+    const choices = [];
+    for (let code = 0x21; code <= 0x7E; code++) {
+        const ch = String.fromCharCode(code);
+        const name = APRS_SYMBOL_NAMES[ch] || ((code >= 0x30 && code <= 0x39) ? 'Number' : '');
+        choices.push([ch, name ? `${ch}  ${name}` : ch]);
+    }
+    return choices;
+}
+
+// The character of a configuration's symbol (icon: the index, table: 0 primary / 1 alternate)
+export function aprsSymbolOf(config) {
+    return String.fromCharCode(33 + (config.icon & 0x7F));
 }
 
 export function newAprsConfig(name = 'APRS') {
@@ -241,14 +347,33 @@ export class Codeplug {
         this.themes = TH.readThemes(themeBlock ? img.subarray(themeBlock.data, themeBlock.data + themeBlock.length) : null);
         this.hadThemeBlock = !!themeBlock;
         this.themesDirty = false;
+        const bootBlock = this.findCustomBlock(BOOT.BOOT_IMAGE_BLOCK_TYPE);
+        const bootBytes = bootBlock ? img.slice(bootBlock.data, bootBlock.data + bootBlock.length) : null;
+        this.bootImage = BOOT.isValidBootImageBlock(bootBytes) ? bootBytes : null;
+        this.hadBootImageBlock = !!bootBlock;
+        this.bootImageDirty = false;
         const nxdnBlock = this.findCustomBlock(NXDN_ID_BLOCK_TYPE);
         this.nxdnIdRead = (nxdnBlock && nxdnBlock.length === NXDN_ID_BLOCK_LENGTH && img[nxdnBlock.data] === 1) ?
             (img[nxdnBlock.data + 2] | (img[nxdnBlock.data + 3] << 8)) : 0;
+        const dstarBlock = this.findCustomBlock(DSTAR_BLOCK_TYPE);
+        this.dstar = readDstarSettings((dstarBlock && dstarBlock.length === DSTAR_BLOCK_LENGTH) ?
+            img.subarray(dstarBlock.data, dstarBlock.data + DSTAR_BLOCK_LENGTH) : null);
+        this.dstarRead = JSON.stringify(this.dstar);
         const langBlock = this.findCustomBlock(LANGUAGE_BLOCK_TYPE);
-        this.languageRead = (langBlock && langBlock.length === LANGUAGE_BLOCK_LENGTH && img[langBlock.data] === 1 && img[langBlock.data + 1] < 3) ?
-            img[langBlock.data + 1] : this.settings.language;
+        const oldLangBlock = this.findCustomBlock(OLD_LANGUAGE_BLOCK_TYPE);
+        if (langBlock && langBlock.length === LANGUAGE_BLOCK_LENGTH && img[langBlock.data] === 1) {
+            const code = img.subarray(langBlock.data + 4, langBlock.data + 12);
+            this.languageRead = new TextDecoder().decode(code.subarray(0, code.indexOf(0) < 0 ? 8 : code.indexOf(0))) || 'en';
+        } else if (oldLangBlock && oldLangBlock.length === 2 && img[oldLangBlock.data] === 1 && img[oldLangBlock.data + 1] < 3) {
+            this.languageRead = OLD_LANGUAGES[img[oldLangBlock.data + 1]];
+        } else {
+            this.languageRead = this.settings.language;
+        }
         this.settings.language = this.languageRead;
-        this.customRanges = []; // the custom data bytes store() changed (and the APRS configurations)
+        this.customRanges = []; // fixed-place bytes store() changed, kept until written (quick texts, APRS)
+        // custom data blocks changed, type -> {bytes, what, ifPresent}: placed by type into the radio's own chain when
+        // written, as custom_data.c does (the radio adds blocks of its own, so this image's free place may be taken)
+        this.pendingBlocks = new Map();
         this.aprsConfigs = []; // {index (1 - 8), ...}
         for (let i = 1; i <= APRS_CONFIGS_MAX; i++) {
             const at = L.APRS_CONFIGS + ((i - 1) * APRS_CONFIG_SIZE);
@@ -257,6 +382,9 @@ export class Codeplug {
             }
         }
         this.aprsDirty = false;
+        this.sms = {presets: SMS.readPresets(img), inbox: SMS.readBox(img, 0), outbox: SMS.readBox(img, 1)};
+        this.smsPresetsDirty = false;
+        this.smsDeletes = []; // records deleted here: written only where the radio still has the same (sms.js)
         this.channelsPerZone = (img[L.ZONE_FORMAT_CHECK + 15] <= 0x04) ? 80 : 16;
         this.general = {
             callsign: readName(img, L.CALLSIGN, 8),
@@ -333,7 +461,9 @@ export class Codeplug {
         const raw = img.slice(at, at + L.CHANNEL_SIZE);
         let mode = 'FM';
         if (raw[24] !== 0) {
-            mode = (raw[37] === OPENDMR_MODE_P25) ? 'P25' : (raw[37] === OPENDMR_MODE_NXDN) ? 'NXDN' : 'DMR';
+            mode = (raw[37] === OPENDMR_MODE_P25) ? 'P25' : (raw[37] === OPENDMR_MODE_NXDN) ? 'NXDN' :
+                (raw[37] === OPENDMR_MODE_M17) ? 'M17' : (raw[37] === OPENDMR_MODE_YSF) ? 'YSF' :
+                (raw[37] === OPENDMR_MODE_DSTAR) ? 'D-STAR' : 'DMR';
         } else {
             const index = raw[37] ^ OPENDMR_MODE_TAG;
             mode = ['FM', 'AM', 'USB', 'LSB'][index] ?? 'FM';
@@ -349,8 +479,12 @@ export class Codeplug {
             txTone: toneFromCodeplug(u16(raw, 34)),
             power: raw[25],          // 0: the radio's setting, 1 - 10: POWER_LEVELS[power - 1]
             tot: raw[27] * 15,       // s, 0: off
-            colourCode: (mode === 'P25' || mode === 'NXDN') ? 1 : (raw[44] & 0x0F),
+            colourCode: (mode === 'P25' || mode === 'NXDN' || mode === 'M17' || mode === 'YSF' || mode === 'D-STAR') ? 1 :
+                (raw[44] & 0x0F),
             ran: (raw[44] <= NXDN_RAN_MAX) ? raw[44] : NXDN_RAN_DEFAULT,
+            can: (raw[44] <= M17_CAN_MAX) ? raw[44] : 0,
+            dgid: (raw[42] === YSF_DGID_TAG && raw[44] <= YSF_DGID_MAX) ? raw[44] : 0,
+            dstarRepeater: raw[42] === DSTAR_TAG && (raw[44] & 1) !== 0, // via the D-STAR settings' repeater
             nac: ((raw[42] & 0xF0) === 0xA0) ? (((raw[42] & 0x0F) << 8) | raw[44]) : P25_NAC_DEFAULT,
             timeslot: (raw[49] & FLAG2_TS2) ? 2 : 1,
             contact: u16(raw, 46),   // contact index, 0: none
@@ -358,6 +492,7 @@ export class Codeplug {
             aprs: raw[45],
             wide: (raw[51] & FLAG4_25K) !== 0,
             rxOnly: (raw[51] & FLAG4_RX_ONLY) !== 0,
+            p25Trunk: (raw[50] & FLAG3_P25_TRUNK) !== 0, // P25 only: trunk following on it, never transmits
             zoneSkip: (raw[51] & FLAG4_ZONE_SKIP) !== 0,
             allSkip: (raw[51] & FLAG4_ALL_SKIP) !== 0,
             vox: (raw[51] & FLAG4_VOX) !== 0,
@@ -383,6 +518,8 @@ export class Codeplug {
         setU32(raw, 20, toBcd(Math.round(ch.tx / 10)));
         raw[24] = DIGITAL_MODES.includes(ch.mode) ? 1 : 0;
         raw[37] = (ch.mode === 'P25') ? OPENDMR_MODE_P25 : (ch.mode === 'NXDN') ? OPENDMR_MODE_NXDN :
+            (ch.mode === 'M17') ? OPENDMR_MODE_M17 : (ch.mode === 'YSF') ? OPENDMR_MODE_YSF :
+            (ch.mode === 'D-STAR') ? OPENDMR_MODE_DSTAR :
             (ANALOG_MODE_INDEX[ch.mode] ? (OPENDMR_MODE_TAG | ANALOG_MODE_INDEX[ch.mode]) : 0);
         setU16(raw, 32, toneToCodeplug(ch.rxTone));
         setU16(raw, 34, toneToCodeplug(ch.txTone));
@@ -393,10 +530,19 @@ export class Codeplug {
             raw[42] = 0xA0 | ((ch.nac >> 8) & 0x0F);
         } else if (ch.mode === 'NXDN') {
             raw[44] = Math.min(Math.max(ch.ran, 0), NXDN_RAN_MAX);
+        } else if (ch.mode === 'M17') {
+            raw[44] = Math.min(Math.max(ch.can ?? 0, 0), M17_CAN_MAX);
+        } else if (ch.mode === 'YSF') {
+            raw[44] = (ch.dgid >= 0 && ch.dgid <= YSF_DGID_MAX) ? ch.dgid : 0; // as codeplug_set_ysf_dgid()
+            raw[42] = YSF_DGID_TAG;
+        } else if (ch.mode === 'D-STAR') {
+            raw[44] = ch.dstarRepeater ? 1 : 0; // as codeplug_set_dstar_via_repeater()
+            raw[42] = DSTAR_TAG;
         } else {
             raw[44] = ch.colourCode & 0x0F;
         }
         raw[49] = (raw[49] & ~FLAG2_TS2) | ((ch.timeslot === 2) ? FLAG2_TS2 : 0);
+        raw[50] = (raw[50] & ~FLAG3_P25_TRUNK) | ((ch.mode === 'P25' && ch.p25Trunk) ? FLAG3_P25_TRUNK : 0);
         setU16(raw, 46, ch.contact);
         raw[43] = ch.rxGroup;
         raw[45] = ch.aprs;
@@ -444,8 +590,8 @@ export class Codeplug {
     static newChannel(number) {
         return {
             number, name: 'CH' + number, mode: 'FM', rx: 145500000, tx: 145500000, rxTone: '', txTone: '',
-            power: 0, tot: 0, colourCode: 1, nac: P25_NAC_DEFAULT, ran: NXDN_RAN_DEFAULT, timeslot: 1, contact: 0, rxGroup: 0, aprs: 0, wide: true,
-            rxOnly: false, zoneSkip: false, allSkip: false, vox: false, squelch: 0, beep: true, eco: true,
+            power: 0, tot: 0, colourCode: 1, nac: P25_NAC_DEFAULT, ran: NXDN_RAN_DEFAULT, can: 0, dgid: 0, dstarRepeater: false, timeslot: 1, contact: 0, rxGroup: 0, aprs: 0, wide: true,
+            rxOnly: false, p25Trunk: false, zoneSkip: false, allSkip: false, vox: false, squelch: 0, beep: true, eco: true,
             forceDmo: false, dmrId: 0, step: 12500, taTx1: 0, taTx2: 0, latitude: null, longitude: null,
             useLocation: false, raw: null,
         };
@@ -483,18 +629,23 @@ export class Codeplug {
 
     // A custom data block (custom_data.c find_block): {at: its header, data, length}; type EMPTY: the first free
     // place; null: none, or no "OpenGD77" header
-    findCustomBlock(type) {
-        const img = this.img;
+    findCustomBlock(type, img = this.img, from = L.CUSTOM_DATA + 12) {
         if (new TextDecoder().decode(img.subarray(L.CUSTOM_DATA, L.CUSTOM_DATA + 8)) !== 'OpenGD77') {
             return null;
         }
-        for (let at = L.CUSTOM_DATA + 12; at + 8 <= L.CUSTOM_DATA_END;) {
+        for (let at = from; at + 8 <= L.CUSTOM_DATA_END;) {
             const t = u32(img, at);
             const length = u32(img, at + 4);
-            if (t === type) {
+            if (t === CUSTOM_EMPTY && length === CUSTOM_EMPTY) { // free only when both are: the chain's end
+                return (type === CUSTOM_EMPTY) ? {at, data: at + 8, length} : null;
+            }
+            if (length > L.CUSTOM_DATA_END - at - 8) {
+                return null;
+            }
+            if (t === type && type !== CUSTOM_EMPTY) {
                 return {at, data: at + 8, length};
             }
-            if (length === 0 || length === 0xFFFFFFFF) {
+            if (length === 0) {
                 return null;
             }
             at += 8 + length;
@@ -502,29 +653,95 @@ export class Codeplug {
         return null;
     }
 
+    // The block of that type and length storeCustomBlock() keeps using (past ones of other lengths, which it retires);
+    // null: the block needs a new place
+    reusableBlock(type, length, img = this.img) {
+        let block = this.findCustomBlock(type, img);
+        while (block && block.length !== length) {
+            if (block.length === 0) { // the chain breaks there (custom_data.c stops too)
+                return null;
+            }
+            block = this.findCustomBlock(type, img, block.data + block.length);
+        }
+        return block;
+    }
+
+    // Where the custom data's chain of blocks breaks: the header of a block of length 0 (a zero filled area: the CPS
+    // and the firmware's custom_data.c can't add a block after it), or one running past the area; -1: a sound chain (or
+    // no "OpenGD77" header: started afresh when written). #124
+    customDataDamage(img = this.img) {
+        if (new TextDecoder().decode(img.subarray(L.CUSTOM_DATA, L.CUSTOM_DATA + 8)) !== 'OpenGD77') {
+            return -1;
+        }
+        let at = L.CUSTOM_DATA + 12;
+        for (; at + 8 <= L.CUSTOM_DATA_END;) {
+            const t = u32(img, at);
+            const length = u32(img, at + 4);
+            if (t === CUSTOM_EMPTY && length === CUSTOM_EMPTY) {
+                return -1;
+            }
+            if (length === 0 || length === CUSTOM_EMPTY || (at + 8 + length > L.CUSTOM_DATA_END)) {
+                return at;
+            }
+            at += 8 + length;
+        }
+        return (at < L.CUSTOM_DATA_END) ? at : -1; // a few bytes left at the end: full, not broken
+    }
+
+    // The broken part cleared (0xFF from that header to the end): the blocks before it kept; the firmware sees none
+    // after it either
+    repairCustomData(at) {
+        fill(this.img, at, L.CUSTOM_DATA_END - at, 0xFF);
+    }
+
     // A custom data block written: the same block, or a new one in the first free place (custom_data.c)
-    storeCustomBlock(type, bytes, what) {
-        const img = this.img;
+    // In this image (and kept for the next write) or, from applyCustomBlocks(), in the radio's
+    storeCustomBlock(type, bytes, what, img = this.img) {
         if (new TextDecoder().decode(img.subarray(L.CUSTOM_DATA, L.CUSTOM_DATA + 8)) !== 'OpenGD77') {
             // no codeplug written yet: the header, and the blocks from an empty area
             img.set(new TextEncoder().encode('OpenGD77'), L.CUSTOM_DATA);
             setU32(img, L.CUSTOM_DATA + 8, 1);
             fill(img, L.CUSTOM_DATA + 12, 8, 0xFF);
-            this.customRanges.push([L.CUSTOM_DATA, L.CUSTOM_DATA + 12]);
         }
-        const block = this.findCustomBlock(type) ?? this.findCustomBlock(0xFFFFFFFF);
+        let block = this.findCustomBlock(type, img);
+        while (block && block.length !== bytes.length) {
+            // another length (another version's block): retired in place, so the blocks after it stay where they are
+            // (resized there, it ran over them); then a later one of this length (a write cut short), or a new one
+            setU32(img, block.at, CUSTOM_RETIRED);
+            block = this.findCustomBlock(type, img);
+        }
         if (!block) {
-            throw new Error(`no room for the ${what} in the custom data`);
-        }
-        if (block.length !== bytes.length) { // a new block in the first free place
-            if (block.data + bytes.length >= L.CUSTOM_DATA_END) {
+            block = this.findCustomBlock(CUSTOM_EMPTY, img);
+            if (!block || (block.data + bytes.length + 8 > L.CUSTOM_DATA_END)) {
                 throw new Error(`no room for the ${what} in the custom data`);
             }
             setU32(img, block.at, type);
             setU32(img, block.at + 4, bytes.length);
+            fill(img, block.data + bytes.length, 8, 0xFF); // the next free place: the chain's end
         }
         img.set(bytes, block.data);
-        this.customRanges.push([block.at, block.data + bytes.length]);
+        if (img === this.img) {
+            this.pendingBlocks.set(type, {bytes: Uint8Array.from(bytes), what});
+        }
+    }
+
+    // The blocks changed here, into image: the radio's custom data as it is now. CustomDataDamaged (image unchanged)
+    // when its chain is broken where a block needs a new place, unless that break is at clearAt (the user agreed)
+    applyCustomBlocks(image, clearAt = -1) {
+        const pending = [...this.pendingBlocks].filter(([type, {ifPresent}]) => !ifPresent || this.findCustomBlock(type, image));
+        const bad = this.customDataDamage(image);
+        if (bad >= 0) {
+            if (!pending.some(([type, {bytes}]) => !this.reusableBlock(type, bytes.length, image))) {
+                // every block keeps its place: nothing goes after the break
+            } else if (bad === clearAt) {
+                fill(image, bad, L.CUSTOM_DATA_END - bad, 0xFF);
+            } else {
+                throw new CustomDataDamaged(bad);
+            }
+        }
+        for (const [type, {bytes, what}] of pending) {
+            this.storeCustomBlock(type, bytes, what, image);
+        }
     }
 
     storeSatellites() {
@@ -539,10 +756,41 @@ export class Codeplug {
         this.storeCustomBlock(LOCKOUT_BLOCK_TYPE, bytes, 'scan lockouts');
     }
 
-    // The records back into the image
+    // The custom data blocks store() is about to write: {type, length} (the same conditions as there)
+    pendingCustomBlocks() {
+        const out = [];
+        if (this.satellitesDirty) {
+            out.push({type: SAT.BLOCK_TYPE, length: SAT.BLOCK_LENGTH});
+        }
+        if (this.lockoutsDirty) {
+            out.push({type: LOCKOUT_BLOCK_TYPE, length: LOCKOUT_BLOCK_LENGTH});
+        }
+        if (this.themesDirty && (this.hadThemeBlock || !TH.isDefault(this.themes))) {
+            out.push({type: TH.THEME_BLOCK_TYPE, length: TH.THEME_BLOCK_LENGTH});
+        }
+        if (this.bootImageDirty && (this.bootImage || this.hadBootImageBlock)) {
+            out.push({type: BOOT.BOOT_IMAGE_BLOCK_TYPE, length: this.bootImage?.length ?? BOOT.BOOT_IMAGE_BLOCK_LENGTH});
+        }
+        if (this.general.nxdnId !== this.nxdnIdRead) {
+            out.push({type: NXDN_ID_BLOCK_TYPE, length: NXDN_ID_BLOCK_LENGTH});
+        }
+        if (JSON.stringify(this.dstar) !== this.dstarRead) {
+            out.push({type: DSTAR_BLOCK_TYPE, length: DSTAR_BLOCK_LENGTH});
+        }
+        if (this.settings.languageDirty || this.settings.language !== this.languageRead) {
+            out.push({type: LANGUAGE_BLOCK_TYPE, length: LANGUAGE_BLOCK_LENGTH});
+        }
+        return out;
+    }
+
+    // The records back into the image. CustomDataDamaged (nothing changed yet) when a block needs a new place and the
+    // custom data's chain is broken: repairCustomData() with the user's consent, then store() again
     store() {
         const img = this.img;
-        this.customRanges = [];
+        const bad = this.customDataDamage();
+        if (bad >= 0 && this.pendingCustomBlocks().some(({type, length}) => !this.reusableBlock(type, length))) {
+            throw new CustomDataDamaged(bad);
+        }
         if (this.satellitesDirty) {
             this.storeSatellites();
         }
@@ -556,15 +804,45 @@ export class Codeplug {
             }
             this.themesDirty = false;
         }
+        if (this.bootImageDirty) {
+            if (this.bootImage) {
+                this.storeCustomBlock(BOOT.BOOT_IMAGE_BLOCK_TYPE, this.bootImage, 'boot image');
+                this.hadBootImageBlock = true;
+            } else if (this.hadBootImageBlock) {
+                this.storeCustomBlock(BOOT.BOOT_IMAGE_BLOCK_TYPE, new Uint8Array(BOOT.BOOT_IMAGE_BLOCK_LENGTH).fill(0xFF), 'boot image');
+            }
+            this.bootImageDirty = false;
+        }
         if (this.general.nxdnId !== this.nxdnIdRead) { // no block made for "not set" unless one was there
             const id = this.general.nxdnId;
             this.storeCustomBlock(NXDN_ID_BLOCK_TYPE, new Uint8Array([1, 0, id & 0xFF, (id >> 8) & 0xFF]), 'NXDN ID');
             this.nxdnIdRead = id;
         }
+        if (JSON.stringify(this.dstar) !== this.dstarRead) { // no block made while nothing is changed
+            this.storeCustomBlock(DSTAR_BLOCK_TYPE, writeDstarSettings(this.dstar), 'D-STAR settings');
+            this.dstarRead = JSON.stringify(this.dstar);
+        }
         if (this.settings.languageDirty || this.settings.language !== this.languageRead) {
-            this.storeCustomBlock(LANGUAGE_BLOCK_TYPE, new Uint8Array([1, this.settings.language]), 'interface language');
+            const block = new Uint8Array(LANGUAGE_BLOCK_LENGTH);
+            block[0] = 1;
+            block.set(new TextEncoder().encode(this.settings.language).subarray(0, 7), 4);
+            this.storeCustomBlock(LANGUAGE_BLOCK_TYPE, block, 'interface language');
+            // the old block as the radio does, where it has one: older CPS see the same
+            const n = OLD_LANGUAGES.indexOf(this.settings.language);
+            const old = new Uint8Array([1, n < 0 ? 0 : n]);
+            if (this.findCustomBlock(OLD_LANGUAGE_BLOCK_TYPE)) {
+                this.storeCustomBlock(OLD_LANGUAGE_BLOCK_TYPE, old, 'interface language');
+            }
+            this.pendingBlocks.set(OLD_LANGUAGE_BLOCK_TYPE, {bytes: old, what: 'interface language', ifPresent: true});
             this.languageRead = this.settings.language;
             this.settings.languageDirty = false;
+        }
+        if (this.smsPresetsDirty) { // the quick texts (the header sector's start)
+            this.customRanges.push(SMS.writePresets(img, this.sms.presets));
+            this.smsPresetsDirty = false;
+        }
+        for (const m of this.smsDeletes) { // in the image too (a file saved shows them deleted)
+            img[m.at] = 0;
         }
         if (this.aprsDirty) { // the APRS configurations: the radio's are written back otherwise
             const byIndex = new Map(this.aprsConfigs.map((c) => [c.index, c]));

@@ -1,7 +1,8 @@
 // The codeplug as CSV files, in the OpenGD77 CPS's format (its File > CSV export: Channels.csv, Zones.csv,
 // Contacts.csv, TG_Lists.csv, APRS.csv; the same headers and values), so its files import here as they are, and a list
 // from another CPS can be edited into them by hand or in a spreadsheet. What OpenDMR has more is in columns added at
-// the end of Channels.csv (NAC, Step, Force DMO) and in more Channel Type values (AM, USB, LSB, P25).
+// the end of Channels.csv (NAC, Step, Force DMO, RAN, CAN, DG-ID, P25 Trunk, D-STAR Repeater) and in more Channel Type
+// values (AM, USB, LSB, P25, NXDN, M17, YSF, D-STAR).
 // docs/csv.md describes the files.
 //
 // Import: the files given (any of them) are told apart by their header; columns are found by name (any case and
@@ -12,9 +13,9 @@
 //     zones and APRS configurations with a name the codeplug has replace that one, the others are added
 // With an error nothing is changed.
 
-import {MODES, POWER_LEVELS, STEPS_HZ, P25_NAC_DEFAULT, NXDN_RAN_DEFAULT, NXDN_RAN_MAX, TA_TX, CALL_TYPES,
-    APRS_CONFIGS_MAX, newAprsConfig,
-    toneFromCodeplug, toneToCodeplug, frequencyValid} from './codeplug.js';
+import {MODES, POWER_LEVELS, STEPS_HZ, P25_NAC_DEFAULT, NXDN_RAN_DEFAULT, NXDN_RAN_MAX, M17_CAN_MAX, YSF_DGID_MAX,
+    TA_TX, CALL_TYPES, APRS_CONFIGS_MAX, newAprsConfig,
+    toneFromCodeplug, toneToCodeplug, frequencyValid, DCS} from './codeplug.js';
 import * as L from './layout.js';
 import * as gb from '../gb2312.js';
 
@@ -133,7 +134,7 @@ const CHANNEL_HEADER = ['Channel Number', 'Channel Name', 'Channel Type', 'Rx Fr
     'Bandwidth (kHz)', 'Colour Code', 'Timeslot', 'Contact', 'TG List', 'DMR ID', 'TS1_TA_Tx', 'TS2_TA_Tx ID',
     'RX Tone', 'TX Tone', 'Squelch', 'Power', 'Rx Only', 'Zone Skip', 'All Skip', 'TOT', 'VOX', 'No Beep', 'No Eco',
     'APRS', 'Latitude', 'Longitude', 'Use Location',
-    'NAC', 'Step (kHz)', 'Force DMO', 'RAN']; // OpenDMR's
+    'NAC', 'Step (kHz)', 'Force DMO', 'RAN', 'CAN', 'DG-ID', 'P25 Trunk', 'D-STAR Repeater']; // OpenDMR's
 
 function squelchText(sql) {
     if (sql === 0) {
@@ -168,6 +169,10 @@ function channelRow(ch, cp) {
         ch.mode === 'P25' ? ch.nac.toString(16).toUpperCase().padStart(3, '0') : '',
         String(ch.step / 1000), dmr ? yesNo(ch.forceDmo) : '',
         ch.mode === 'NXDN' ? ch.ran : '',
+        ch.mode === 'M17' ? ch.can : '',
+        ch.mode === 'YSF' ? ch.dgid : '',
+        ch.mode === 'P25' ? yesNo(ch.p25Trunk) : '',
+        ch.mode === 'D-STAR' ? yesNo(ch.dstarRepeater) : '',
     ];
 }
 
@@ -253,7 +258,8 @@ function coordinate(text, max) {
     return v === 0 ? null : v;
 }
 
-function tone(text) {
+// A DCS code the radio can't send (not one of the 104 in dcs_word(), trx_fd68xx.c) is not set: none, and warn() told
+function tone(text, warn) {
     let t = text.toUpperCase().replace(/\s|HZ$/g, '').replace(',', '.');
     if (t === '' || t === 'NONE' || t === 'OFF') {
         return '';
@@ -261,11 +267,17 @@ function tone(text) {
     if (/^D[0-7]{3}$/.test(t)) {
         t += 'N';
     }
+    let v;
     try {
-        return toneFromCodeplug(toneToCodeplug(t));
+        v = toneToCodeplug(t);
     } catch (e) {
         return fail(`"${text}" is not a tone (None, 88.5, D023N, D023I)`);
     }
+    if ((v & 0x8000) && !DCS.includes(v & 0x0FFF)) {
+        warn(`"${text}" is not one of the 104 DCS codes: none set`);
+        return '';
+    }
+    return toneFromCodeplug(v);
 }
 
 function power(text) {
@@ -363,6 +375,19 @@ function eachRow(rows, file, report, fn) {
     }
 }
 
+// A file's rows of one name: references and an append's merge go by name
+function sameNames(incoming, file, report) {
+    const count = new Map();
+    for (const e of incoming) {
+        count.set(e.name, (count.get(e.name) ?? 0) + 1);
+    }
+    for (const [name, k] of count) {
+        if (k > 1) {
+            report.warnings.push(`${file}: ${k} rows named "${name}"`);
+        }
+    }
+}
+
 // Entries by name: an entry of the file replaces the one of that name (append), or the list is the file's (replace)
 function mergeByName(old, incoming, replace, key, max) {
     if (replace) {
@@ -422,6 +447,25 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
         return report;
     }
 
+    // The records a reference by name finds: those of exactly that name, else of any case. More than one: the first
+    // is taken, and (tell) the user told, once for those records: for a file's references, and for the codeplug's
+    // following new lists unless the file replaces the list they are in (that remap is dropped)
+    const byName = (list, name) => {
+        const exact = list.filter((x) => x.name === name);
+        return exact.length ? exact : anyCase(list, name);
+    };
+    const anyCase = (list, name) => list.filter((x) => x.name.toLowerCase() === name.toLowerCase());
+    const told = new Set();
+    const first = (what, name, found, tell, which = 'the first') => {
+        const key = `${what}:${found.map((x) => x.index ?? x.number).join(',')}`;
+        if (tell && found.length > 1 && !told.has(key)) {
+            told.add(key);
+            report.warnings.push(`${found.length} ${what} match "${name}": references to it take ${which}`);
+        }
+        return found[0];
+    };
+    const keep = (table) => !(replace && tables[table]); // the codeplug's list of that table stays
+
     // the old names, to keep references from the lists not imported
     const oldContactName = new Map(cp.contacts.map((c) => [c.index, c.name]));
     const oldGroupName = new Map(cp.rxGroups.map((g) => [g.number, g.name]));
@@ -457,6 +501,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             c.baud300 = n('Baud rate setting', 0, 1, 0) === 1;
             incoming.push(c);
         });
+        sameNames(incoming, tables.aprs.file, report);
         if (incoming.length > APRS_CONFIGS_MAX && replace) {
             report.warnings.push(`${tables.aprs.file}: ${APRS_CONFIGS_MAX} APRS configurations at most, the others left out`);
         }
@@ -483,17 +528,20 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             const timeslot = (ts === '' || ts === 'DISABLED' || ts === 'NONE' || ts === 'OFF') ? 0 : number(ts, 1, 2);
             incoming.push({name, id: number(r.cell('ID'), 1, 16777215), callType, timeslot, raw: null});
         });
+        sameNames(incoming, tables.contacts.file, report);
         contacts = number1(mergeByName(cp.contacts, incoming, replace, 'index', L.CONTACTS_MAX), 'index', L.CONTACTS_MAX);
         report.counts.contacts = incoming.length;
     }
-    const contactIndex = (name) => contacts.find((c) => c.name === name)?.index ??
-        contacts.find((c) => c.name.toLowerCase() === name.toLowerCase())?.index ?? 0;
+    // (tell by default: as for the channels' references, the remap that passes none)
+    const contactIndex = (name, tell = keep('channels')) =>
+        first('contacts', name, byName(contacts, name), tell)?.index ?? 0;
 
     // TG lists
     // the lists kept: when a list they refer to was replaced, their references follow the names
     const newContacts = replace && tables.contacts;
-    const keptContact = (i) => (newContacts ? contactIndex(oldContactName.get(i) ?? '') : i);
-    let rxGroups = cp.rxGroups.map((g) => ({...g, contacts: g.contacts.map(keptContact).filter(Boolean)}));
+    const keptContact = (i, tell) => (newContacts ? contactIndex(oldContactName.get(i) ?? '', tell) : i);
+    let rxGroups = cp.rxGroups.map((g) => ({...g,
+        contacts: g.contacts.map((i) => keptContact(i, keep('tgLists'))).filter(Boolean)}));
     if (tables.tgLists) {
         const incoming = [];
         eachRow(tables.tgLists.rows, tables.tgLists.file, report, (r, ctx) => {
@@ -503,7 +551,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             }
             const members = [];
             for (const m of r.members('Contact')) {
-                const i = contactIndex(m);
+                const i = contactIndex(m, true);
                 if (!i) {
                     ctx.warn(`contact "${m}" not in the contacts, left out`);
                 } else if (members.length >= L.RX_GROUP_CONTACTS) {
@@ -514,17 +562,21 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             }
             incoming.push({name, contacts: members});
         });
+        sameNames(incoming, tables.tgLists.file, report);
         rxGroups = number1(mergeByName(rxGroups, incoming, replace, 'number', L.RX_GROUPS_MAX), 'number', L.RX_GROUPS_MAX);
         report.counts.tgLists = incoming.length;
     }
-    const groupNumber = (name) => rxGroups.find((g) => g.name === name)?.number ??
-        rxGroups.find((g) => g.name.toLowerCase() === name.toLowerCase())?.number ?? 0;
-    const aprsIndex = (name) => aprsConfigs.find((c) => c.name.toLowerCase() === name.toLowerCase())?.index ?? 0;
+    const groupNumber = (name, tell = keep('channels')) =>
+        first('TG lists', name, byName(rxGroups, name), tell)?.number ?? 0;
+    const aprsIndex = (name, tell = keep('channels')) => // any case
+        first('APRS configurations', name, anyCase(aprsConfigs, name), tell)?.index ?? 0;
 
-    // channels
-    let channels = cp.channels.map((ch) => ({...ch, contact: keptContact(ch.contact),
+    // channels and VFOs kept: their references follow the names
+    const kept = (ch) => ({...ch, contact: keptContact(ch.contact),
         rxGroup: (replace && tables.tgLists) ? groupNumber(oldGroupName.get(ch.rxGroup) ?? '') : ch.rxGroup,
-        aprs: (replace && tables.aprs) ? aprsIndex(oldAprsName.get(ch.aprs) ?? '') : ch.aprs}));
+        aprs: (replace && tables.aprs) ? aprsIndex(oldAprsName.get(ch.aprs) ?? '') : ch.aprs});
+    const vfos = cp.vfos.map(kept);
+    let channels = cp.channels.map(kept);
     let imported = [];
     if (tables.channels) {
         const rows = tables.channels.rows;
@@ -568,7 +620,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             const type = r.cell('Channel Type', 'Mode').toUpperCase();
             ch.mode = ({ANALOGUE: 'FM', ANALOG: 'FM', DIGITAL: 'DMR', '': 'FM'})[type] ?? MODES.find((m) => m === type);
             if (!ch.mode) {
-                fail(`Channel Type "${r.cell('Channel Type')}" is not Analogue, Digital, AM, USB, LSB or P25`);
+                fail(`Channel Type "${r.cell('Channel Type')}" is not Analogue, Digital, AM, USB, LSB, P25, NXDN, M17, YSF or D-STAR`);
             }
             const rx = r.cell('Rx Frequency');
             if (rx === '') {
@@ -591,7 +643,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
                 if (text === '' || text.toLowerCase() === 'none') {
                     return 0;
                 }
-                const v = find(text);
+                const v = find(text, true);
                 if (!v) {
                     ctx.warn(`${what} "${text}" not in the codeplug: none set`);
                 }
@@ -608,8 +660,8 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             };
             ch.taTx1 = ta(r.cell('TS1_TA_Tx', 'TS1_TA_Tx ID'));
             ch.taTx2 = ta(r.cell('TS2_TA_Tx ID', 'TS2_TA_Tx'));
-            ch.rxTone = tone(r.cell('RX Tone'));
-            ch.txTone = tone(r.cell('TX Tone'));
+            ch.rxTone = tone(r.cell('RX Tone'), (w) => ctx.warn(`RX Tone ${w}`));
+            ch.txTone = tone(r.cell('TX Tone'), (w) => ctx.warn(`TX Tone ${w}`));
             ch.squelch = squelch(r.cell('Squelch'));
             ch.power = power(r.cell('Power'));
             ch.rxOnly = bool(r.cell('Rx Only'));
@@ -642,20 +694,34 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             ch.forceDmo = bool(r.cell('Force DMO'));
             const ran = r.cell('RAN');
             ch.ran = ran === '' ? NXDN_RAN_DEFAULT : number(ran, 0, NXDN_RAN_MAX);
+            const can = r.cell('CAN');
+            ch.can = can === '' ? 0 : number(can, 0, M17_CAN_MAX);
+            const dgid = r.cell('DG-ID');
+            ch.dgid = dgid === '' ? 0 : number(dgid, 0, YSF_DGID_MAX);
+            ch.p25Trunk = (ch.mode === 'P25') && bool(r.cell('P25 Trunk'));
+            ch.dstarRepeater = (ch.mode === 'D-STAR') && bool(r.cell('D-STAR Repeater'));
             imported.push(ch);
         });
+        sameNames(imported, tables.channels.file, report);
         report.counts.channels = imported.length;
         channels = replace ? imported : [...channels, ...imported];
         channels.sort((a, b) => a.number - b.number);
     }
 
     // zones: the members of the ones kept follow the channel names
-    const channelNumber = (name, preferred) => (preferred.find((c) => c.name === name) ??
-        channels.find((c) => c.name === name) ??
-        channels.find((c) => c.name.toLowerCase() === name.toLowerCase()))?.number ?? 0;
+    // the file's own channels first (an append adds them next to the codeplug's: those of the name count as well)
+    const channelNumber = (name, preferred, tell = false) => {
+        const mine = preferred.filter((c) => c.name === name);
+        const all = byName(channels, name);
+        const others = all.filter((c) => !mine.includes(c));
+        return first('channels', name, mine.length ? [...mine, ...others] : all, tell,
+            (mine.length && others.length) ? (mine.length === 1 ? 'the file\'s' : 'the file\'s first') : 'the first')
+            ?.number ?? 0;
+    };
     const numbers = new Set(channels.map((c) => c.number));
     let zones = cp.zones.map((z) => ({...z, channels: tables.channels ?
-        z.channels.map((n) => (replace ? channelNumber(oldChannelName.get(n) ?? '', []) : n)).filter((n) => numbers.has(n)) :
+        z.channels.map((n) => (replace ? channelNumber(oldChannelName.get(n) ?? '', [], keep('zones')) : n))
+            .filter((n) => numbers.has(n)) :
         [...z.channels]}));
     if (tables.zones) {
         const incoming = [];
@@ -666,7 +732,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             }
             const members = [];
             for (const m of r.members('Channel')) {
-                const n = channelNumber(m, imported);
+                const n = channelNumber(m, imported, true);
                 if (!n) {
                     ctx.warn(`channel "${m}" not in the channels, left out`);
                 } else if (members.length >= cp.channelsPerZone) {
@@ -677,6 +743,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
             }
             incoming.push({name, channels: members});
         });
+        sameNames(incoming, tables.zones.file, report);
         if (replace) {
             zones = incoming;
         } else {
@@ -700,6 +767,7 @@ export function importCsv(cp, files, {replace = false, newChannel}) {
         return report;
     }
     cp.channels = channels;
+    cp.vfos = vfos;
     cp.zones = zones;
     cp.contacts = contacts.sort((a, b) => a.index - b.index);
     cp.rxGroups = rxGroups.sort((a, b) => a.number - b.number);
