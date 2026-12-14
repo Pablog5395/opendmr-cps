@@ -41,7 +41,7 @@ export function createFlasher(deps) {
     const state = {
         busy: false,
         task: null,          // the task chosen; null: from the radio (OpenDMR answering: update, else install)
-        firmware: null,      // {name, size, image}: the release's opendmr.bin, or another file chosen
+        firmware: null,      // {name, size, image}: the release's firmware (opendmr.bin / peperina.bin), or another file chosen
         fromRelease: false,
         saved: {[CHIP_PROGRAM]: null, [CHIP_DATA]: null}, // backup file names made this session
         finished: {}, // update, install, write0 / write1 (a chip written back): what went through (green, and
@@ -366,11 +366,12 @@ export function createFlasher(deps) {
     async function pickRelease(files) {
         try {
             const release = await setRelease(files);
-            state.firmware = {name: 'opendmr.bin', size: release.files.firmware.length,
+            state.firmware = {name: release.firmwareName, size: release.files.firmware.length,
                 image: prepareImage(release.files.firmware)};
             state.fromRelease = true;
             state.finished = {};
-            logLine(`${t('flRelease')}: ${release.name} · opendmr.bin ${kb(state.firmware.size)}`, 'ok');
+            logLine(`${t('flRelease')}: ${release.name} · ${release.firmwareName} ${kb(state.firmware.size)}`,
+                'ok');
         } catch (e) {
             const text = (e instanceof ReleaseMissing) ? `${t('flReleaseMissing')}: ${e.message}` : e.message;
             logLine(t('error') + ': ' + text, 'bad');
@@ -509,7 +510,8 @@ export function createFlasher(deps) {
             el('div', {class: 'fl-status-row'},
                 el('span', {class: 'fl-status-label'}, t('flStepFolder')),
                 el('span', {class: 'fl-status-value' + (release ? '' : ' muted')}, release
-                    ? `${release.name} · opendmr.bin ${kb(release.files.firmware.length)}` : t('flStepFolderSub')),
+                    ? `${release.name} · ${release.firmwareName} ${kb(release.files.firmware.length)}`
+                    : t('flStepFolderSub')),
                 button(release ? t('flChange') : t('flPickRelease'), 'open', chooseFolder, {primary: !release})));
 
         // the steps scroll (the advanced fold opened, a small window); the log stays under them, always in sight

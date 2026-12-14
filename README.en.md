@@ -29,7 +29,8 @@ Current version **13.11** ([changelog](CHANGELOG.md)).
 ## Flasher and backups
 
 The **Flasher** page (last in the sidebar) uses the page's connected port and cable speed (the toolbar) and the
-unzipped OpenDMR release folder you choose: the firmware (`opendmr.bin`) and the two programs it loads into the radio's
+unzipped OpenDMR (or Peperina) release folder you choose: the firmware (`opendmr.bin`, or `peperina.bin` in the
+Peperina fork) and the two programs it loads into the radio's
 RAM (`tools/debug/updater/updater.bin`, `tools/backup/dumper/dumper.bin`) all come from that folder, so they always
 belong to the same release. One task at a time, each with its steps:
 

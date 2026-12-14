@@ -1,17 +1,20 @@
-// The OpenDMR release the flasher writes from: the folder of the unzipped OpenDMR-<version>.zip, chosen by the user
-// (as the Languages page does). Its firmware and the two programs the radio runs for it come from the same release,
-// so they always go together (the firmware area, the protocol): opendmr.bin, tools/debug/updater/updater.bin (the
-// update program) and tools/backup/dumper/dumper.bin (the flash reader of the chip bootloader). OpenDMR's
-// make_release.py builds both programs from their source at every release.
+// The OpenDMR (or Peperina) release the flasher writes from: the folder of the unzipped OpenDMR-<version>.zip or
+// peperina-<version>.zip, chosen by the user (as the Languages page does). Its firmware and the two programs the
+// radio runs for it come from the same release, so they always go together (the firmware area, the protocol):
+// opendmr.bin (OpenDMR) or peperina.bin (Peperina, this fork), tools/debug/updater/updater.bin (the update program)
+// and tools/backup/dumper/dumper.bin (the flash reader of the chip bootloader). OpenDMR's make_release.py builds both
+// programs from their source at every release.
+
+const FIRMWARE_NAMES = ['opendmr.bin', 'peperina.bin'];
 
 const FILES = {
-    firmware: 'opendmr.bin',
+    firmware: FIRMWARE_NAMES,
     updater: 'tools/debug/updater/updater.bin',
     dumper: 'tools/backup/dumper/dumper.bin',
     version: 'VERSION.txt',
 };
 
-let release = null; // {name, version, files: {firmware, updater, dumper}: Uint8Array}
+let release = null; // {name, version, firmwareName, files: {firmware, updater, dumper}: Uint8Array}
 
 export class ReleaseMissing extends Error {}
 
@@ -23,16 +26,20 @@ export async function setRelease(fileList) {
     for (const file of Array.from(fileList)) {
         const path = (file.webkitRelativePath || file.path || file.name).replaceAll('\\', '/');
         for (const [key, want] of Object.entries(FILES)) {
-            // the folder may be the release's own or the one above it: its path ends with the file's
-            if ((path === want || path.endsWith('/' + want)) && !found[key]) {
-                found[key] = file;
-                if (key === 'firmware') {
-                    top = path.slice(0, path.length - want.length).replace(/\/$/, '');
+            for (const name of Array.isArray(want) ? want : [want]) {
+                // the folder may be the release's own or the one above it: its path ends with the file's
+                if ((path === name || path.endsWith('/' + name)) && !found[key]) {
+                    found[key] = file;
+                    found[key + 'Name'] = name;
+                    if (key === 'firmware') {
+                        top = path.slice(0, path.length - name.length).replace(/\/$/, '');
+                    }
                 }
             }
         }
     }
-    const missing = ['firmware', 'updater', 'dumper'].filter((k) => !found[k]).map((k) => FILES[k]);
+    const missing = ['firmware', 'updater', 'dumper'].filter((k) => !found[k])
+        .map((k) => (Array.isArray(FILES[k]) ? FILES[k].join(' / ') : FILES[k]));
     if (missing.length) {
         throw new ReleaseMissing(missing.join(', '));
     }
@@ -42,9 +49,9 @@ export async function setRelease(fileList) {
     let version = '';
     if (found.version) {
         const text = new TextDecoder().decode(await bytes(found.version));
-        version = (text.match(/^OpenDMR\s+(\S+)/m) || [])[1] || '';
+        version = (text.match(/^(?:OpenDMR|Peperina)\s+v?(\S+)/m) || [])[1] || '';
     }
-    release = {name: top.split('/').pop() || 'OpenDMR', version, files};
+    release = {name: top.split('/').pop() || 'OpenDMR', version, firmwareName: found.firmwareName, files};
     return release;
 }
 
